@@ -1,14 +1,12 @@
-"""Turn photos (and prompts) into vectors.
+"""Turn photos (and prompts) into vectors
 
-Backends are loaded lazily so the rest of the app works without PyTorch installed.
-Every embedding is cached on disk by the photo's content hash, so a photo is embedded once per
-backbone no matter how many listings or runs include it.
+Backends load lazily so the app works without PyTorch. Cached on disk by photo content hash
 """
 
 from __future__ import annotations
 
 import importlib.util
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from pathlib import Path
 from typing import Protocol
 
@@ -22,7 +20,7 @@ ProgressFn = Callable[[int, int], None]
 
 
 class VisionUnavailable(RuntimeError):
-    """Raised with a plain-language message when an optional dependency is missing."""
+    """Raised with a plain-language message when an optional dependency is missing"""
 
 
 class Embedder(Protocol):
@@ -51,11 +49,8 @@ def _l2(x: np.ndarray) -> np.ndarray:
     return (x / np.maximum(n, 1e-9)).astype(np.float32)
 
 
-# ------------------------------------------------------------------ fallback (no download)
-
-
 class ColorHistEmbedder:
-    """A 64-number color histogram. Weak, but needs nothing: for tests and offline demos."""
+    """A 64-number color histogram. Weak, but needs nothing: for tests and offline demos"""
 
     id = "colorhist"
     supports_text = False
@@ -75,17 +70,14 @@ class ColorHistEmbedder:
         raise VisionUnavailable("The built-in fallback can't read text prompts.")
 
 
-# ------------------------------------------------------------------ OpenCLIP
-
-
-def _torch_device():  # noqa: ANN202
+def _torch_device():
     import torch
 
     return "cuda" if torch.cuda.is_available() else "cpu"
 
 
 class OpenClipEmbedder:
-    """CLIP-style model: embeds photos and text prompts into one space (enables zero-shot)."""
+    """CLIP-style model: embeds photos and text prompts into one space (enables zero-shot)"""
 
     supports_text = True
 
@@ -100,7 +92,7 @@ class OpenClipEmbedder:
         if not deps_available()["open_clip"]:
             raise VisionUnavailable(
                 "Photo scoring needs extra software that isn't installed here "
-                "(pip install -r requirements-vision.txt)."
+                "(pip install -r requirements.txt)."
             )
         import open_clip
 
@@ -112,11 +104,6 @@ class OpenClipEmbedder:
         self._preprocess = preprocess
         self._tokenizer = open_clip.get_tokenizer(self.model_name)
         self._ready = True
-
-    @property
-    def device_name(self) -> str:
-        self._load()
-        return self.device
 
     def embed_images(self, images: list[Image.Image]) -> np.ndarray:
         import torch
@@ -138,7 +125,7 @@ class OpenClipEmbedder:
 
 
 class TimmEmbedder:
-    """Vision-only backbone (e.g. DINOv2). No text prompts, so no zero-shot, but trainable."""
+    """Vision-only backbone (e.g. DINOv2): no text prompts, so no zero-shot, but trainable"""
 
     supports_text = False
 
@@ -152,7 +139,7 @@ class TimmEmbedder:
             return
         if not deps_available()["timm"]:
             raise VisionUnavailable(
-                "This backbone needs extra software (pip install -r requirements-vision.txt)."
+                "This backbone needs extra software (pip install -r requirements.txt)."
             )
         import timm
 
@@ -190,9 +177,6 @@ def make_embedder(backbone: str) -> Embedder:
     raise ValueError(f"Unknown backbone '{backbone}'.")
 
 
-# ------------------------------------------------------------------ cache
-
-
 class EmbeddingStore:
     """One .npy per photo content hash, per backbone: <root>/<backbone>/<sha256>.npy"""
 
@@ -209,19 +193,11 @@ class EmbeddingStore:
         try:
             return np.load(p).astype(np.float32)
         except (OSError, ValueError):
-            return None  # truncated file: recompute
+            return None  # Truncated file: recompute
 
     def put(self, sha: str, vec: np.ndarray) -> None:
         self.dir.mkdir(parents=True, exist_ok=True)
         np.save(self._path(sha), vec.astype(np.float16))
-
-    def get_many(self, shas: Iterable[str]) -> dict[str, np.ndarray]:
-        out = {}
-        for s in shas:
-            v = self.get(s)
-            if v is not None:
-                out[s] = v
-        return out
 
 
 def embed_missing(
@@ -231,7 +207,7 @@ def embed_missing(
     cfg: VisionConfig,
     progress: ProgressFn | None = None,
 ) -> tuple[dict[str, np.ndarray], list[str]]:
-    """Return {sha: vector} for every item (computing only what isn't cached) and failed shas."""
+    """Return {sha: vector} for every item (computing only what isn't cached) and failed shas"""
     vectors: dict[str, np.ndarray] = {}
     todo: list[tuple[str, Path]] = []
     for sha, path in items:
@@ -254,7 +230,7 @@ def embed_missing(
         if imgs:
             for sha, vec in zip(ok, embedder.embed_images(imgs), strict=True):
                 store.put(sha, vec)
-                vectors[sha] = vec.astype(np.float16).astype(np.float32)  # same as a cache hit
+                vectors[sha] = vec.astype(np.float16).astype(np.float32)  # Same as a cache hit
         done += len(chunk)
         if progress:
             progress(min(done, total), total)

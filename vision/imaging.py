@@ -1,4 +1,4 @@
-"""Loading photos safely, and cheap quality / duplicate checks that need only Pillow + numpy."""
+"""Loading photos safely, and cheap quality / duplicate checks that need only Pillow + numpy"""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from vision.config import VisionConfig
 
 
 def load_rgb(path: Path | str, max_side: int | None = None) -> Image.Image:
-    """Open a photo, apply its EXIF rotation, convert to RGB, optionally shrink."""
+    """Open a photo, apply its EXIF rotation, convert to RGB, optionally shrink"""
     with Image.open(path) as im:
         im = ImageOps.exif_transpose(im).convert("RGB")
         if max_side and max(im.size) > max_side:
@@ -21,7 +21,7 @@ def load_rgb(path: Path | str, max_side: int | None = None) -> Image.Image:
 
 
 def dhash(img: Image.Image, size: int = 8) -> str:
-    """64-bit difference hash as 16 hex chars. Near-identical photos differ by only a few bits."""
+    """64-bit difference hash as 16 hex chars. Near-identical photos differ by only a few bits"""
     g = img.convert("L").resize((size + 1, size), Image.Resampling.LANCZOS)
     a = np.asarray(g, dtype=np.int16)
     bits = (a[:, 1:] > a[:, :-1]).flatten()
@@ -36,9 +36,9 @@ def hamming_hex(a: str, b: str) -> int:
 class Quality:
     width: int
     height: int
-    sharpness: float  # variance of the Laplacian on a 256px copy
-    brightness: float  # mean gray level 0..255
-    contrast: float  # std of gray level
+    sharpness: float  # Variance of the Laplacian on a 256px copy
+    brightness: float  # Mean gray level 0..255
+    contrast: float  # Std of gray level
 
 
 def quality_metrics(img: Image.Image) -> Quality:
@@ -53,7 +53,7 @@ def quality_metrics(img: Image.Image) -> Quality:
 
 
 def poor_quality_reason(q: Quality, cfg: VisionConfig) -> str | None:
-    """Why a photo is a poor basis for judging condition, or None. Heuristic thresholds."""
+    """Why a photo is a poor basis for judging condition, or None. Heuristic thresholds"""
     if min(q.width, q.height) < cfg.min_side_px:
         return "low resolution"
     if q.sharpness < cfg.blur_variance_min:

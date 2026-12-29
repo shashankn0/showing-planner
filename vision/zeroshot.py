@@ -1,11 +1,7 @@
-"""Zero-shot baseline: judge photos by comparing them to text descriptions (no labels needed).
+"""Zero-shot baseline: compare photos with text descriptions, no labels needed
 
-This is the starting point and the yardstick: a trained model has to beat it on your holdout.
-CLIP-style models are good at "what is this a photo of" (room type, floor plan vs. kitchen) and
-mediocre at subtle condition, so treat the zero-shot condition score as a rough first guess.
-
-All prompts describe physical things (surfaces, damage, fixtures). None mentions people,
-neighborhoods or price.
+Good at room type, mediocre at subtle condition. Prompts describe physical things only:
+never people, neighborhoods or price
 """
 
 from __future__ import annotations
@@ -14,7 +10,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from vision.config import FLAGS, JUNK_LABELS, ROOMS
+from vision.config import FLAGS, ROOMS
 from vision.embedders import Embedder, VisionUnavailable
 
 SCALE = 100.0  # CLIP's usual logit scale
@@ -97,10 +93,9 @@ FLAG_PROMPTS = {
 class ZeroShotOutput:
     room: str
     room_conf: float
-    room_probs: dict[str, float]
-    junk: str | None  # key of JUNK_LABELS when the photo isn't of the property
+    junk: str | None  # Key of JUNK_LABELS when the photo isn't of the property
     junk_conf: float
-    condition: float  # expected level 1..5
+    condition: float  # Expected level 1..5
     condition_conf: float  # 1 - normalized entropy over the five levels
     flags: dict[str, float]
 
@@ -172,7 +167,6 @@ class ZeroShotModel:
                 ZeroShotOutput(
                     room=room,
                     room_conf=float(room_p.max()),
-                    room_probs={r: float(x) for r, x in zip(ROOMS, room_p, strict=True)},
                     junk=junk,
                     junk_conf=junk_total,
                     condition=expected,
@@ -181,6 +175,3 @@ class ZeroShotModel:
                 )
             )
         return out
-
-    def junk_label(self, key: str) -> str:
-        return JUNK_LABELS.get(key, key)

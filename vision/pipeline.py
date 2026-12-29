@@ -1,22 +1,15 @@
-"""Score listing photos end to end and keep the database up to date.
+"""Score listing photos end to end and keep the database up to date
 
-Per photo: load (EXIF-rotated) -> quality check + near-duplicate hash -> embedding (cached) ->
-prediction (room type, condition + confidence, flags) -> automatic exclusion of photos that
-aren't of the property (floor plans, maps, logos, headshots) and of near-duplicates.
-Per listing: roll the usable photo scores up into one condition score with a worst-room marker.
-
-Re-running is safe: automatic exclusions are recomputed from scratch each time, and anything the
-user decided by hand ("manual", "manual_keep") is never overridden.
+Re-running is safe: automatic exclusions are recomputed, hand decisions are never overridden
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import numpy as np
 from sqlalchemy import delete, select
-from sqlalchemy.orm import Session
 
 from core.config import Settings
 from core.db import session_scope
@@ -47,7 +40,6 @@ class ScoreReport:
     excluded_duplicates: int = 0
     missing_files: int = 0
     listings_updated: int = 0
-    notes: list[str] = field(default_factory=list)
 
 
 def _clear_auto_exclusions(photos: list[Photo]) -> None:
@@ -59,14 +51,12 @@ def _clear_auto_exclusions(photos: list[Photo]) -> None:
 def _cluster_duplicates(
     photos: list[Photo],
     cfg,
-    embedding_of: Callable[[Photo], np.ndarray | None],  # noqa: ANN001
+    embedding_of: Callable[[Photo], np.ndarray | None],
 ) -> list[tuple[Photo, Photo]]:
-    """(duplicate, kept) pairs among a listing's photos; keeps the highest-resolution one.
+    """(duplicate, kept) pairs among a listing's photos, keeping the highest-resolution one
 
-    Two photos are duplicates if their image hashes are nearly identical, or if the hashes are
-    fairly close AND the model embeddings are almost the same. (Re-scans or re-crops of one photo
-    differ by 5 to 9 hash bits but share embeddings above 0.97, while different rooms sit around
-    0.6 to 0.7.)
+    Duplicate = near-identical hashes, or fairly close hashes AND almost the same embeddings
+    Re-scans differ by 5 to 9 hash bits with embeddings above 0.97, different rooms sit at 0.6 to 0.7
     """
 
     def same(a: Photo, b: Photo) -> bool:
@@ -119,7 +109,6 @@ def score_photos(
         report.already_scored = len(photos) - len(todo)
         _clear_auto_exclusions(photos)
 
-        # ---- 1. quality + hash + embeddings for photos that need scoring
         paths = {p.id: resolve_photo_path(settings, p.path) for p in todo}
         present = [p for p in todo if paths[p.id].exists()]
         report.missing_files = len(todo) - len(present)
@@ -131,8 +120,8 @@ def score_photos(
                 report.missing_files += 1
                 continue
             q = quality_metrics(img)
-            # A near-flat image has no structure to compare, so every flat image would hash the
-            # same and be called a duplicate of the others. Leave those out of duplicate checks.
+            # A near-flat image has no structure, so every flat image would hash the same
+            # and count as a duplicate. Leave those out of duplicate checks
             p.phash = dhash(img) if q.contrast >= MIN_CONTRAST_FOR_HASH else None
             quality_reason[p.id] = poor_quality_reason(q, cfg)
         present = [p for p in present if p.id in quality_reason]
@@ -141,17 +130,15 @@ def score_photos(
             if progress:
                 progress("Reading photos", done, total)
 
-        vectors, failed = embed_missing(
+        vectors, _ = embed_missing(
             runtime.store,
             runtime.embedder,
             [(p.sha256, paths[p.id]) for p in present],
             cfg,
             emb_progress,
         )
-        failed_set = set(failed)
-        present = [p for p in present if p.sha256 in vectors and p.sha256 not in failed_set]
+        present = [p for p in present if p.sha256 in vectors]
 
-        # ---- 2. predictions
         if present:
             preds = []
             step = max(cfg.batch_size * 4, 1)
@@ -190,7 +177,7 @@ def score_photos(
             report.scored = len(present)
         s.flush()
 
-        # ---- 3. automatic exclusions (rebuilt every run) for everything in scope
+        # Exclusions are rebuilt every run for everything in scope
         latest = {
             sc.photo_id: sc
             for sc in s.scalars(
@@ -220,7 +207,6 @@ def score_photos(
                 )
                 report.excluded_duplicates += 1
 
-        # ---- 4. listing rollups
         for listing_id, group in by_listing.items():
             usable = [
                 PhotoRoll(latest[p.id].room_type or "other", latest[p.id].condition_score,
@@ -254,7 +240,7 @@ def score_photos(
 def refresh_rollups(
     settings: Settings, model_version: str, listing_ids: list[int] | None = None
 ) -> int:
-    """Recompute listing scores from stored photo scores (e.g. after editing room weights)."""
+    """Recompute listing scores from stored photo scores (e.g. after editing room weights)"""
     weights = load_room_weights(settings.data_dir)
     n = 0
     with session_scope(settings) as s:
@@ -293,16 +279,3 @@ def refresh_rollups(
             )  # fmt: skip
             n += 1
     return n
-
-
-def photo_scores_for(
-    session: Session, photo_ids: list[int], model_version: str
-) -> dict[int, PhotoScore]:
-    return {
-        sc.photo_id: sc
-        for sc in session.scalars(
-            select(PhotoScore).where(
-                PhotoScore.photo_id.in_(photo_ids or [0]), PhotoScore.model_version == model_version
-            )
-        )
-    }

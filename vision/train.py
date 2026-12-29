@@ -1,11 +1,7 @@
-"""Train a condition model from the user's labels, evaluate it honestly, and write a model card.
+"""Train a condition model from the user's labels, evaluate it, write a model card
 
-Honesty rules baked in:
-  * 1 photo in 5 (chosen by file hash, fixed forever) is a holdout. It is never used to fit,
-    choose, or tune anything. Reported holdout numbers are the ones to believe.
-  * Model choice (ridge vs. CORN) uses cross-validation on the training pool only.
-  * The zero-shot baseline is scored on the same rows, so you can see whether training helped.
-  * Re-labeled photos give your own test-retest agreement, the realistic ceiling for any model.
+About 1 home in 5 (by listing id, fixed forever) is a holdout with all its photos: never used to
+fit, choose or tune anything. Model choice uses cross-validation on the training pool only
 """
 
 from __future__ import annotations
@@ -14,7 +10,6 @@ import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
-from pathlib import Path
 
 import numpy as np
 from sqlalchemy import select
@@ -31,7 +26,7 @@ from vision.config import (
     ROOMS,
     RUBRIC_VERSION,
     VisionConfig,
-    is_holdout_sha,
+    is_holdout_listing,
     slug,
 )
 from vision.embedders import Embedder, EmbeddingStore, embed_missing
@@ -47,11 +42,12 @@ from vision.zeroshot import ZeroShotModel
 ProgressFn = Callable[[int, int], None]
 MIN_HOLDOUT_FOR_REPORT = 10
 MIN_ROOM_LABELS = 20
+MIN_HOMES = 3  # Cross-validation needs at least this many separate homes
 MIN_FLAG_EXAMPLES = 8
 
 
 class TrainingError(Exception):
-    """Not enough (or not usable) labels; the message says what to do."""
+    """Not enough (or not usable) labels, the message says what to do"""
 
 
 def _f(x: float) -> float | None:
@@ -63,10 +59,11 @@ class LabeledSet:
     photo_ids: list[int]
     shas: list[str]
     X: np.ndarray  # (n, d) embeddings
-    rooms: list[str]  # as labeled by the user
-    y: np.ndarray  # condition 1..5, or 0 when the user marked "unsure"
+    rooms: list[str]  # As labeled by the user
+    y: np.ndarray  # Condition 1..5, or 0 when the user marked "unsure"
     flags: np.ndarray  # (n, len(FLAGS)) 0/1
     holdout: np.ndarray  # bool
+    homes: np.ndarray  # Listing id of each photo
     retest_pairs: list[tuple[int, int]]  # (first label, latest label) for photos labeled twice
 
     @property
@@ -82,7 +79,7 @@ def collect_labeled(
     cfg: VisionConfig,
     progress: ProgressFn | None = None,
 ) -> LabeledSet:
-    """Latest label per photo, joined with embeddings (computed and cached if missing)."""
+    """Latest label per photo, joined with embeddings (computed and cached if missing)"""
     labels = list(session.scalars(select(Label).order_by(Label.photo_id, Label.id)))
     by_photo: dict[int, list[Label]] = {}
     for lab in labels:
@@ -97,7 +94,7 @@ def collect_labeled(
     ]
     vecs, _failed = embed_missing(store, embedder, items, cfg, progress)
 
-    ids, shas, X, rooms, y, flags, hold, pairs = [], [], [], [], [], [], [], []
+    ids, shas, X, rooms, y, flags, hold, homes, pairs = [], [], [], [], [], [], [], [], []
     for pid, labs in by_photo.items():
         p = photos.get(pid)
         if p is None or p.sha256 not in vecs:
@@ -110,7 +107,8 @@ def collect_labeled(
         y.append(0 if latest.unsure or latest.condition is None else int(latest.condition))
         row = latest.flags or []
         flags.append([1 if f in row else 0 for f in FLAGS])
-        hold.append(is_holdout_sha(p.sha256, cfg.holdout_fraction_denominator))
+        hold.append(is_holdout_listing(p.listing_id, cfg.holdout_fraction_denominator))
+        homes.append(p.listing_id)
         scored = [lab for lab in labs if not lab.unsure and lab.condition is not None]
         if len(scored) >= 2:
             pairs.append((int(scored[0].condition), int(scored[-1].condition)))
@@ -120,19 +118,17 @@ def collect_labeled(
         np.stack(X) if X else np.zeros((0, dim), np.float32),
         rooms, np.array(y, dtype=int),
         np.array(flags, dtype=int).reshape(len(ids), len(FLAGS)),
-        np.array(hold, dtype=bool), pairs,
+        np.array(hold, dtype=bool), np.array(homes, dtype=int), pairs,
     )  # fmt: skip
 
 
-# ------------------------------------------------------------------ cross-validation
-
-
-def _oof(head_name: str, Xf: np.ndarray, y: np.ndarray, splits: int, seed: int):  # noqa: ANN202
-    from sklearn.model_selection import KFold
+def _oof(head_name: str, Xf, y, homes, splits: int, seed: int):
+    from sklearn.model_selection import GroupKFold
 
     score, klass = np.zeros(len(y)), np.zeros(len(y), dtype=int)
-    for tr, va in KFold(splits, shuffle=True, random_state=seed).split(Xf):
-        head = CONDITION_HEADS[head_name]().fit(Xf[tr], y[tr], seed=seed)
+    folds = GroupKFold(splits, shuffle=True, random_state=seed).split(Xf, groups=homes)
+    for tr, va in folds:
+        head = CONDITION_HEADS[head_name]().fit(Xf[tr], y[tr], seed=seed, homes=homes[tr])
         score[va], klass[va] = head.predict_score(Xf[va]), head.predict_class(Xf[va])
     return score, klass
 
@@ -171,22 +167,15 @@ def train_and_evaluate(
             "total). Aim for 300-500 for reliable results."
         )
 
-    Xf = make_features(ls.X, ls.rooms)
     ip = np.flatnonzero(pool)
-    splits = max(3, min(5, n_pool // 8))
-
-    # ---- choose the condition head by cross-validation on the training pool only
-    candidates, oofs = {}, {}
-    for name in CONDITION_HEADS:
-        score, klass = _oof(name, Xf[ip], ls.y[ip], splits, seed)
-        oofs[name] = (score, klass)
-        candidates[name] = {"cv": _summary(ls.y[ip], score, klass)}
-
-    def rank_key(name: str) -> tuple[float, float]:
-        s = candidates[name]["cv"]
-        return (s["qwk"] if s["qwk"] is not None else -1.0, -(s["mae"] or 9.0))
-
-    chosen = max(candidates, key=rank_key)
+    homes = ls.homes[ip]
+    n_homes = len(set(homes))
+    if n_homes < MIN_HOMES:
+        raise TrainingError(
+            f"Label photos from more homes: the training labels cover {n_homes}, and at least "
+            f"{MIN_HOMES} are needed so the model can be tested on homes it hasn't seen."
+        )
+    splits = max(3, min(5, n_pool // 8, n_homes))
 
     notes: list[str] = []
     zs_cv = None
@@ -198,8 +187,60 @@ def train_and_evaluate(
     else:
         notes.append("No zero-shot baseline: this backbone cannot read text prompts.")
 
-    # ---- final fit on the training pool, then the one honest look at the holdout
-    head = CONDITION_HEADS[chosen]().fit(Xf[ip], ls.y[ip], seed=seed)
+    # Condition is scored with the room type the app would guess, not the one the user typed
+    rooms = [o.room for o in zs_rows] if zs_rows else ["other"] * len(ls.y)
+    room_clf, room_report = None, {"trained": False}
+    rooms_pool = [ls.rooms[i] for i in ip]
+    if len(ip) >= MIN_ROOM_LABELS and len(set(rooms_pool)) >= 2:
+        from sklearn.model_selection import GroupKFold
+
+        pred_rooms = np.empty(len(ip), dtype=object)
+        folds = GroupKFold(splits, shuffle=True, random_state=seed)
+        for tr, va in folds.split(ls.X[ip], groups=homes):
+            if len({rooms_pool[i] for i in tr}) < 2:
+                pred_rooms[va] = "other"
+                continue
+            c = RoomClassifier().fit(ls.X[ip][tr], [rooms_pool[i] for i in tr], seed=seed)
+            pred_rooms[va] = [ROOMS[j] for j in c.predict_proba(ls.X[ip][va]).argmax(axis=1)]
+        room_clf = RoomClassifier().fit(ls.X[ip], rooms_pool, seed=seed)
+        room_report = {
+            "trained": True,
+            "cv_accuracy": _f(float(np.mean(np.array(rooms_pool, dtype=object) == pred_rooms))),
+            "confusion": M.confusion(rooms_pool, list(pred_rooms), ROOMS).tolist(),
+            "zero_shot_accuracy": (
+                _f(float(np.mean([zs_rows[i].room == ls.rooms[i] for i in ip])))
+                if zs_rows
+                else None
+            ),
+        }
+        rooms = [ROOMS[j] for j in room_clf.predict_proba(ls.X).argmax(axis=1)]
+        for i, guess in zip(ip, pred_rooms, strict=True):
+            rooms[i] = guess  # Guessed by a model that never saw this home
+        if n_hold >= MIN_HOLDOUT_FOR_REPORT:
+            ih = np.flatnonzero(hold)
+            room_report["holdout_accuracy"] = _f(
+                float(np.mean([rooms[i] == ls.rooms[i] for i in ih]))
+            )
+    else:
+        notes.append("Room-type classifier not trained (too few labeled photos); using zero-shot.")
+
+    Xf = make_features(ls.X, rooms)
+
+    # Choose the condition head by cross-validation on the training pool only
+    candidates, oofs = {}, {}
+    for name in CONDITION_HEADS:
+        score, klass = _oof(name, Xf[ip], ls.y[ip], homes, splits, seed)
+        oofs[name] = (score, klass)
+        candidates[name] = {"cv": _summary(ls.y[ip], score, klass)}
+
+    def rank_key(name: str) -> tuple[float, float]:
+        s = candidates[name]["cv"]
+        return (s["qwk"] if s["qwk"] is not None else -1.0, -(s["mae"] or 9.0))
+
+    chosen = max(candidates, key=rank_key)
+
+    # Final fit on the training pool, then a single look at the holdout
+    head = CONDITION_HEADS[chosen]().fit(Xf[ip], ls.y[ip], seed=seed, homes=homes)
     holdout_report = None
     if n_hold >= MIN_HOLDOUT_FOR_REPORT:
         ih = np.flatnonzero(hold)
@@ -228,7 +269,7 @@ def train_and_evaluate(
             "are cross-validation only. Keep labeling, and use 'Random check' photos to fill the holdout."
         )
 
-    # ---- test-retest: how consistent is the labeler with themselves?
+    # Test-retest: how consistent is the labeler with themselves?
     retest = None
     if len(ls.retest_pairs) >= MIN_HOLDOUT_FOR_REPORT:
         a, b = zip(*ls.retest_pairs, strict=True)
@@ -240,40 +281,6 @@ def train_and_evaluate(
             "the realistic ceiling for any model."
         )
 
-    # ---- room type
-    room_clf, room_report = None, {"trained": False}
-    rooms_pool = [ls.rooms[i] for i in ip]
-    if len(ip) >= MIN_ROOM_LABELS and len(set(rooms_pool)) >= 2:
-        from sklearn.model_selection import KFold
-
-        pred_rooms = np.empty(len(ip), dtype=object)
-        for tr, va in KFold(splits, shuffle=True, random_state=seed).split(ls.X[ip]):
-            if len({rooms_pool[i] for i in tr}) < 2:
-                pred_rooms[va] = "other"
-                continue
-            c = RoomClassifier().fit(ls.X[ip][tr], [rooms_pool[i] for i in tr], seed=seed)
-            pred_rooms[va] = [ROOMS[j] for j in c.predict_proba(ls.X[ip][va]).argmax(axis=1)]
-        room_clf = RoomClassifier().fit(ls.X[ip], rooms_pool, seed=seed)
-        room_report = {
-            "trained": True,
-            "cv_accuracy": _f(float(np.mean(np.array(rooms_pool, dtype=object) == pred_rooms))),
-            "confusion": M.confusion(rooms_pool, list(pred_rooms), ROOMS).tolist(),
-            "zero_shot_accuracy": (
-                _f(float(np.mean([zs_rows[i].room == ls.rooms[i] for i in ip])))
-                if zs_rows
-                else None
-            ),
-        }
-        if n_hold >= MIN_HOLDOUT_FOR_REPORT:
-            ih = np.flatnonzero(hold)
-            ph = [ROOMS[j] for j in room_clf.predict_proba(ls.X[ih]).argmax(axis=1)]
-            room_report["holdout_accuracy"] = _f(
-                float(np.mean([ph[k] == ls.rooms[i] for k, i in enumerate(ih)]))
-            )
-    else:
-        notes.append("Room-type classifier not trained (too few labeled photos); using zero-shot.")
-
-    # ---- flags
     flag_clfs, flag_report = {}, {}
     for j, flag in enumerate(FLAGS):
         pos = int(ls.flags[ip, j].sum())
@@ -283,7 +290,7 @@ def train_and_evaluate(
             flag_clfs[flag] = FlagClassifier().fit(ls.X[ip], ls.flags[ip, j], seed=seed)
             flag_report[flag]["trained"] = True
 
-    # ---- learning curve (is more labeling still helping?)
+    # Learning curve: is more labeling still helping?
     rng = np.random.default_rng(seed)
     curve = []
     for frac in (0.4, 0.6, 0.8, 1.0):
@@ -291,7 +298,9 @@ def train_and_evaluate(
         if m > len(ip):
             continue
         sub = rng.choice(len(ip), size=m, replace=False)
-        s, k = _oof(chosen, Xf[ip][sub], ls.y[ip][sub], 3, seed)
+        if len(set(homes[sub])) < MIN_HOMES:
+            continue
+        s, k = _oof(chosen, Xf[ip][sub], ls.y[ip][sub], homes[sub], 3, seed)
         curve.append({"n": int(m), **_summary(ls.y[ip][sub], s, k)})
 
     version = f"head-{slug(embedder.id)[:40]}-{datetime.now():%Y%m%d-%H%M%S}"
@@ -324,10 +333,7 @@ def train_and_evaluate(
     return bundle, metrics, render_model_card(version, metrics)
 
 
-# ------------------------------------------------------------------ model card
-
-
-def _fmt(x, nd=2) -> str:  # noqa: ANN001
+def _fmt(x, nd=2) -> str:
     return "n/a" if x is None else f"{x:.{nd}f}"
 
 
@@ -457,7 +463,3 @@ def render_model_card(version: str, m: dict) -> str:
     if m["notes"]:
         lines += ["## Notes"] + [f"- {n}" for n in m["notes"]] + [""]
     return "\n".join(lines)
-
-
-def models_dir_for(settings: Settings) -> Path:
-    return settings.models_dir

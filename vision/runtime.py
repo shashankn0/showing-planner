@@ -1,7 +1,8 @@
-"""Assemble the pieces for the current settings: which backbone, which predictor, which cache."""
+"""Assemble backbone, predictor and cache for the current settings"""
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 
 from core.config import Settings
@@ -10,7 +11,6 @@ from vision.embedders import (
     Embedder,
     EmbeddingStore,
     VisionUnavailable,
-    deps_available,
     make_embedder,
 )
 from vision.predict import ModelBundle, Predictor, TrainedPredictor, ZeroShotPredictor
@@ -35,9 +35,9 @@ def build_runtime(
     embedder: Embedder | None = None,
     zeroshot: ZeroShotModel | None = None,
 ) -> Runtime:
-    """Use the active trained model if there is one (and its backbone), else the zero-shot baseline.
+    """Use the active trained model (and its backbone) if any, else the zero-shot baseline
 
-    `embedder` lets tests (or callers) supply their own backbone.
+    `embedder` lets tests or callers supply their own backbone
     """
     cfg = cfg or VisionConfig.load()
     notes: list[str] = []
@@ -81,20 +81,8 @@ def build_runtime(
     )
 
 
-def status(settings: Settings) -> dict:
-    """Cheap facts for the UI (does not load any model)."""
-    cfg = VisionConfig.load()
-    return {
-        "deps": deps_available(),
-        "backbone": cfg.backbone,
-        "active_model": active_version(settings.models_dir),
-    }
-
-
 def required_backbone(settings: Settings, cfg: VisionConfig | None = None) -> str:
-    """The backbone scoring must use: the active trained model's, else the configured one."""
-    import json
-
+    """The backbone scoring must use: the active trained model's, else the configured one"""
     cfg = cfg or VisionConfig.load()
     version = active_version(settings.models_dir)
     if version:

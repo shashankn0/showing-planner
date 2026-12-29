@@ -1,14 +1,4 @@
-"""Combine per-photo scores into one condition score per listing.
-
-Rules (all visible in the output):
-  * Only usable photos count: not excluded, and with a condition score.
-  * Within a room type, photos are averaged, trusting confident predictions more.
-  * Across room types, rooms are weighted by importance (config/room_weights.yaml); room types
-    with no photos are skipped and the rest re-weighted.
-  * "Worst room" is the lowest-scoring room type among those that carry weight, so one bad
-    kitchen can't hide behind five nice bedrooms. ("other" rooms are never called the worst.)
-  * Coverage is reported: a listing with no kitchen, bath or exterior photo is flagged limited.
-"""
+"""Combine per-photo scores into one condition score per listing"""
 
 from __future__ import annotations
 
@@ -16,7 +6,7 @@ from dataclasses import dataclass, field
 
 from vision.config import CORE_ROOMS, ROOMS
 
-MIN_PHOTO_WEIGHT = 0.2  # even a low-confidence photo counts a little
+MIN_PHOTO_WEIGHT = 0.2  # Even a low-confidence photo counts a little
 
 
 @dataclass
@@ -31,7 +21,7 @@ class RollupResult:
     overall: float | None
     worst_room: str | None
     worst_room_score: float | None
-    by_room: dict[str, dict[str, float]]  # room -> {score, n, confidence}
+    by_room: dict[str, dict[str, float]]  # Room -> {score, n, confidence}
     missing_core_rooms: list[str] = field(default_factory=list)
     n_photos_used: int = 0
 

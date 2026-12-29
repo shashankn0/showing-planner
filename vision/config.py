@@ -1,9 +1,10 @@
-"""Constants, the labeling rubric vocabulary, and tunable vision settings."""
+"""Constants, the labeling rubric vocabulary, and tunable vision settings"""
 
 from __future__ import annotations
 
+import hashlib
 import re
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, fields
 from pathlib import Path
 
 import yaml
@@ -27,7 +28,7 @@ FLAG_LABELS = {
     "clutter": "Clutter",
     "poor_photo_quality": "Poor photo quality",
 }
-# Photos that are not of the property. They are excluded from scoring, never described.
+# Photos that are not of the property: excluded from scoring, never described
 JUNK_LABELS = {
     "floor_plan": "floor plan",
     "map": "map",
@@ -37,7 +38,6 @@ JUNK_LABELS = {
     "portrait": "not a property photo",
 }
 RUBRIC_VERSION = "v1"
-CONDITION_LEVELS = (1, 2, 3, 4, 5)
 DEFAULT_ROOM_WEIGHTS = {
     "kitchen": 3.0,
     "bath": 2.5,
@@ -46,11 +46,11 @@ DEFAULT_ROOM_WEIGHTS = {
     "bedroom": 1.0,
     "other": 0.5,
 }
-CORE_ROOMS = ("kitchen", "bath", "exterior")  # a listing without these has limited coverage
+CORE_ROOMS = ("kitchen", "bath", "exterior")  # A listing without these has limited coverage
 
 # Exclusion-reason conventions stored in Photo.exclude_reason
-REASON_MANUAL = "manual"  # user excluded it
-REASON_KEEP = "manual_keep"  # user overrode an automatic exclusion; never auto-exclude again
+REASON_MANUAL = "manual"  # User excluded it
+REASON_KEEP = "manual_keep"  # User overrode an automatic exclusion: never auto-exclude again
 REASON_AUTO_PREFIX = "auto: "
 
 
@@ -60,22 +60,21 @@ class VisionConfig:
     batch_size: int = 16
     max_side: int = 512
     junk_threshold: float = 0.5
-    dedupe_hamming: int = 4  # near-identical image hash: duplicate on its own
-    dedupe_hamming_loose: int = 12  # looser hash match: needs near-identical embeddings too
+    dedupe_hamming: int = 4  # Near-identical image hash: duplicate on its own
+    dedupe_hamming_loose: int = 12  # Looser hash match: needs near-identical embeddings too
     dedupe_cosine: float = 0.93
     min_side_px: int = 300
     blur_variance_min: float = 30.0
     brightness_range: tuple[float, float] = (35.0, 235.0)
     min_labels_to_train: int = 40
     holdout_fraction_denominator: int = 5
-    extras: dict = field(default_factory=dict)
 
     @classmethod
     def load(cls, path: Path | None = None) -> VisionConfig:
         path = path or CONFIG_DIR / "vision.yaml"
         raw = yaml.safe_load(path.read_text(encoding="utf-8")) if path.exists() else {}
         raw = raw or {}
-        known = {f.name for f in fields(cls)} - {"extras"}
+        known = {f.name for f in fields(cls)}
         kwargs = {k: v for k, v in raw.items() if k in known}
         if "brightness_range" in kwargs:
             kwargs["brightness_range"] = tuple(float(x) for x in kwargs["brightness_range"])
@@ -86,13 +85,17 @@ def slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
 
 
-def is_holdout_sha(sha256: str, denominator: int = 5) -> bool:
-    """Deterministic holdout assignment: the same photo is always in (or out of) the holdout."""
-    return int(sha256[:8], 16) % denominator == 0
+def is_holdout_listing(listing_id: int, denominator: int = 5) -> bool:
+    """Deterministic holdout assignment, one whole home at a time
+
+    Splitting a home would let the model study a kitchen and be tested on another photo of it
+    """
+    digest = hashlib.sha256(f"listing-{listing_id}".encode()).hexdigest()
+    return int(digest[:8], 16) % denominator == 0
 
 
 def load_room_weights(data_dir: Path | None = None) -> dict[str, float]:
-    """Per-user override in <data_dir>/room_weights.yaml, else config/room_weights.yaml."""
+    """Per-user override in <data_dir>/room_weights.yaml, else config/room_weights.yaml"""
     weights = dict(DEFAULT_ROOM_WEIGHTS)
     for path in (
         CONFIG_DIR / "room_weights.yaml",

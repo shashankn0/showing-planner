@@ -1,14 +1,15 @@
-"""Photo-scoring actions for the UI (kept separate from app.services so the core app imports
-cleanly when the optional vision packages are not installed)."""
+"""Photo-scoring actions for the UI
+
+Separate from app.services so the core app imports without the optional vision packages
+"""
 
 from __future__ import annotations
 
-import json
 import random
 from dataclasses import dataclass, field
 
 import numpy as np
-from sqlalchemy import func, select
+from sqlalchemy import select
 
 from core.config import Settings
 from core.db import session_scope
@@ -30,41 +31,22 @@ from vision.config import (
     ROOMS,
     RUBRIC_VERSION,
     VisionConfig,
-    is_holdout_sha,
+    is_holdout_listing,
 )
 from vision.embedders import EmbeddingStore, VisionUnavailable, deps_available, embed_missing
-from vision.pipeline import ScoreReport, refresh_rollups, score_photos
-from vision.runtime import Runtime, build_runtime, required_backbone
-from vision.train import TrainingError, collect_labeled, train_and_evaluate
-
-__all__ = ["TrainingError"]
+from vision.pipeline import refresh_rollups
+from vision.runtime import Runtime, required_backbone
+from vision.train import collect_labeled, train_and_evaluate
 
 
 def vision_ready() -> bool:
-    """True when the optional packages needed for CLIP-based scoring are installed."""
+    """True when the optional packages for CLIP-based scoring are installed"""
     d = deps_available()
     return d["torch"] and d["open_clip"] and d["scikit-learn"]
 
 
 def active_model_version(settings: Settings) -> str | None:
     return registry.active_version(settings.models_dir)
-
-
-def make_runtime(settings: Settings) -> Runtime:
-    return build_runtime(settings, VisionConfig.load())
-
-
-# ------------------------------------------------------------------ scoring
-
-
-def score_listings(
-    settings: Settings,
-    runtime: Runtime,
-    listing_ids: list[int] | None = None,
-    rescore: bool = False,
-    progress=None,  # noqa: ANN001
-) -> ScoreReport:
-    return score_photos(settings, runtime, listing_ids, rescore, progress)
 
 
 @dataclass
@@ -91,8 +73,8 @@ class ListingReview:
     photos: list[ReviewPhoto]
 
 
-def _score_version(settings: Settings, session, listing_id: int) -> str | None:  # noqa: ANN001
-    """Prefer the active model's scores; otherwise the most recent."""
+def _score_version(settings: Settings, session, listing_id: int) -> str | None:
+    """Prefer the active model's scores, else the most recent"""
     active = active_model_version(settings)
     q = select(ListingScore).where(ListingScore.listing_id == listing_id)
     rows = list(session.scalars(q.order_by(ListingScore.created_at)))
@@ -165,7 +147,7 @@ def review_listing(settings: Settings, listing_id: int) -> ListingReview | None:
 
 
 def set_photo_excluded(settings: Settings, photo_id: int, excluded: bool) -> None:
-    """User decision from the review grid. Overrides automatic exclusion in either direction."""
+    """User decision from the review grid. Overrides automatic exclusion either way"""
     with session_scope(settings) as s:
         p = s.get(Photo, photo_id)
         if p is None:
@@ -176,26 +158,18 @@ def set_photo_excluded(settings: Settings, photo_id: int, excluded: bool) -> Non
         else:
             p.excluded, p.exclude_reason = False, REASON_KEEP if was_auto else None
         listing_id = p.listing_id
-    version = active_model_version(settings) or _any_version(settings, listing_id)
+        version = active_model_version(settings) or _score_version(settings, s, listing_id)
     if version:
         refresh_rollups(settings, version, [listing_id])
 
 
-def _any_version(settings: Settings, listing_id: int) -> str | None:
-    with session_scope(settings) as s:
-        return _score_version(settings, s, listing_id)
-
-
-# ------------------------------------------------------------------ labeling
-
-
 @dataclass
 class LabelStats:
-    labeled: int  # photos with a condition label
+    labeled: int  # Photos with a condition label
     unsure: int
     holdout_labeled: int
-    available: int  # unlabeled, non-excluded photos
-    embedded: int  # of those, ones with a cached embedding
+    available: int  # Unlabeled, non-excluded photos
+    embedded: int  # Of those, ones with a cached embedding
 
 
 def _store(settings: Settings, cfg: VisionConfig | None = None) -> EmbeddingStore:
@@ -210,7 +184,7 @@ def label_stats(settings: Settings) -> LabelStats:
         for lab in s.scalars(select(Label).order_by(Label.id)):
             latest[lab.photo_id] = lab
         scored = {pid: lab for pid, lab in latest.items() if not lab.unsure and lab.condition}
-        shas = dict(s.execute(select(Photo.id, Photo.sha256)).all())
+        home = dict(s.execute(select(Photo.id, Photo.listing_id)).all())
         free = [
             p
             for p in s.scalars(select(Photo).where(Photo.excluded.is_(False)))
@@ -220,17 +194,17 @@ def label_stats(settings: Settings) -> LabelStats:
             labeled=len(scored),
             unsure=sum(1 for lab in latest.values() if lab.unsure),
             holdout_labeled=sum(
-                is_holdout_sha(shas[pid], cfg.holdout_fraction_denominator)
+                is_holdout_listing(home[pid], cfg.holdout_fraction_denominator)
                 for pid in scored
-                if pid in shas
+                if pid in home
             ),
             available=len(free),
             embedded=sum(store.get(p.sha256) is not None for p in free),
         )
 
 
-def prepare_embeddings(settings: Settings, runtime: Runtime, progress=None) -> int:  # noqa: ANN001
-    """Read every usable photo once so it can be ordered for labeling. Returns photos embedded."""
+def prepare_embeddings(settings: Settings, runtime: Runtime, progress=None) -> int:
+    """Read every usable photo once so it can be ordered for labeling. Returns photos embedded"""
     with session_scope(settings) as s:
         items = [
             (p.sha256, resolve_photo_path(settings, p.path))
@@ -243,19 +217,19 @@ def prepare_embeddings(settings: Settings, runtime: Runtime, progress=None) -> i
 @dataclass
 class QueueItem:
     photo_id: int
-    strategy: str  # shown to the user
+    strategy: str  # Shown to the user
 
 
 class _NoEmbedder:
-    """Stand-in used when only cached embeddings may be read (never loads a model)."""
+    """Stand-in when only cached embeddings may be read (never loads a model)"""
 
     id = "cache-only"
     supports_text = False
 
-    def embed_images(self, images):  # noqa: ANN001, ANN201
+    def embed_images(self, images):
         raise VisionUnavailable("Photos need to be prepared first.")
 
-    def embed_texts(self, texts):  # noqa: ANN001, ANN201
+    def embed_texts(self, texts):
         raise VisionUnavailable("not available")
 
 
@@ -263,11 +237,10 @@ def labeling_queue(
     settings: Settings,
     k: int = 20,
     seed: int | None = None,
-    zeroshot=None,  # noqa: ANN001  (optional ZeroShotModel to guess room types)
 ) -> list[QueueItem]:
-    """The next photos to label: diverse at first, then most informative, with holdout checks mixed in.
+    """The next photos to label: diverse, then most informative, with holdout checks mixed in
 
-    Works from cached embeddings only, so opening the labeling page never loads a model.
+    Uses cached embeddings only, so opening the labeling page never loads a model
     """
     cfg = VisionConfig.load()
     store = _store(settings, cfg)
@@ -286,7 +259,9 @@ def labeling_queue(
         }
     if not photos:
         return []
-    hold_ids = {p.id for p in photos if is_holdout_sha(p.sha256, cfg.holdout_fraction_denominator)}
+    hold_ids = {
+        p.id for p in photos if is_holdout_listing(p.listing_id, cfg.holdout_fraction_denominator)
+    }
     holdout = [p for p in photos if p.id in hold_ids]
     train = [p for p in photos if p.id not in hold_ids]
     n_hold = max(1, k // HOLDOUT_EVERY) if holdout else 0
@@ -294,7 +269,7 @@ def labeling_queue(
 
     have = [(p, store.get(p.sha256)) for p in train]
     have = [(p, v) for p, v in have if v is not None]
-    if not have:  # nothing prepared yet: random order
+    if not have:  # Nothing prepared yet: random order
         order = rng.sample(train, min(k, len(train)))
         strategy = "Random order (photos not prepared yet)"
         train_items = [(p.id, strategy) for p in order]
@@ -302,8 +277,6 @@ def labeling_queue(
         tp = [p for p, _ in have]
         tX = np.stack([v for _, v in have])
         rooms = [known_rooms.get(p.id, "other") for p in tp]
-        if zeroshot is not None:
-            rooms = [o.room for o in zeroshot.predict(tX)]
         n_lab = label_stats(settings).labeled
         idx, strategy = None, "Diverse sample"
         if n_lab >= COLD_START_LABELS:
@@ -345,12 +318,12 @@ def save_label(
     flags: list[str],
     unsure: bool = False,
     ms_spent: int | None = None,
-    holdout_denominator: int = 5,
 ) -> int:
     if not unsure and condition not in (1, 2, 3, 4, 5):
         raise ValueError("Condition must be 1 to 5.")
     if room not in ROOMS:
         raise ValueError("Pick a room type.")
+    cfg = VisionConfig.load()
     with session_scope(settings) as s:
         photo = s.get(Photo, photo_id)
         if photo is None:
@@ -362,7 +335,7 @@ def save_label(
             flags=[f for f in flags if f in FLAGS],
             unsure=unsure,
             rubric_version=RUBRIC_VERSION,
-            is_holdout=is_holdout_sha(photo.sha256, holdout_denominator),
+            is_holdout=is_holdout_listing(photo.listing_id, cfg.holdout_fraction_denominator),
             ms_spent=ms_spent,
         )
         s.add(lab)
@@ -371,7 +344,7 @@ def save_label(
 
 
 def undo_last_label(settings: Settings) -> int | None:
-    """Delete the most recent label. Returns the photo id so it can be shown again."""
+    """Delete the most recent label. Returns the photo id so it can be shown again"""
     with session_scope(settings) as s:
         lab = s.scalar(select(Label).order_by(Label.id.desc()).limit(1))
         if lab is None:
@@ -389,7 +362,7 @@ def exclude_photo(settings: Settings, photo_id: int) -> None:
 
 
 def zero_shot_guess(runtime: Runtime | None, settings: Settings, photo_id: int) -> dict | None:
-    """What the baseline thinks of one photo (shown only if the user asks)."""
+    """What the baseline thinks of one photo (shown only if the user asks)"""
     if runtime is None or runtime.zeroshot is None:
         return None
     with session_scope(settings) as s:
@@ -402,11 +375,8 @@ def zero_shot_guess(runtime: Runtime | None, settings: Settings, photo_id: int) 
     return {"room": out.room, "condition": out.condition, "flags": out.flags}
 
 
-# ------------------------------------------------------------------ training
-
-
-def train_model(settings: Settings, runtime: Runtime, progress=None) -> tuple[str, dict]:  # noqa: ANN001
-    """Train from labels and save (not activate). Raises TrainingError with a helpful message."""
+def train_model(settings: Settings, runtime: Runtime, progress=None) -> tuple[str, dict]:
+    """Train from labels and save (not activate). Raises TrainingError with a helpful message"""
     with session_scope(settings) as s:
         bundle, metrics, card = train_and_evaluate(
             settings, s, runtime.embedder, runtime.cfg, runtime.zeroshot, progress
@@ -426,22 +396,3 @@ def model_versions(settings: Settings) -> list[dict]:
 def model_card(settings: Settings, version: str) -> str:
     path = settings.models_dir / version / "model_card.md"
     return path.read_text(encoding="utf-8") if path.exists() else ""
-
-
-def score_summary(settings: Settings) -> dict:
-    """How many photos/listings have scores (for status displays)."""
-    with session_scope(settings) as s:
-        return {
-            "photos": s.scalar(select(func.count()).select_from(Photo)) or 0,
-            "scored_photos": s.scalar(select(func.count(func.distinct(PhotoScore.photo_id)))) or 0,
-            "scored_listings": s.scalar(select(func.count(func.distinct(ListingScore.listing_id))))
-            or 0,
-        }
-
-
-def metrics_json(settings: Settings, version: str) -> dict:
-    f = settings.models_dir / version / "metrics.json"
-    return json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
-
-
-_ = (REASON_KEEP, EmbeddingStore)  # re-exported for callers/tests that import from here

@@ -1,4 +1,4 @@
-"""Evaluation metrics for ordinal condition scores (1-5) and room types."""
+"""Evaluation metrics for ordinal condition scores (1-5) and room types"""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ def confusion(y_true, y_pred, labels) -> np.ndarray:
 
 
 def quadratic_weighted_kappa(y_true, y_pred, labels=(1, 2, 3, 4, 5)) -> float:
-    """1 = perfect agreement, 0 = chance, negative = worse than chance. NaN if undefined."""
+    """1 = perfect agreement, 0 = chance, negative = worse than chance. NaN if undefined"""
     obs = confusion(y_true, y_pred, labels).astype(float)
     n = obs.sum()
     if n == 0:
@@ -30,12 +30,12 @@ def quadratic_weighted_kappa(y_true, y_pred, labels=(1, 2, 3, 4, 5)) -> float:
     exp = np.outer(obs.sum(axis=1), obs.sum(axis=0)) / n
     denom = (w * exp).sum()
     if denom == 0:
-        return float("nan")  # one of the raters used a single value: kappa is undefined
+        return float("nan")  # One rater used a single value: kappa is undefined
     return float(1.0 - (w * obs).sum() / denom)
 
 
 def per_group_mae(y_true, y_pred, groups) -> dict[str, tuple[float, int]]:
-    """MAE and count per group (e.g. per room type)."""
+    """MAE and count per group (e.g. per room type)"""
     out: dict[str, tuple[float, int]] = {}
     for g in sorted(set(groups)):
         idx = [i for i, x in enumerate(groups) if x == g]

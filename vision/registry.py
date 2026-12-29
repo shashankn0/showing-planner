@@ -1,13 +1,6 @@
-"""Where trained models live: <data_dir>/models/<version>/ (weights are never committed).
+"""Where trained models live: <data_dir>/models/<version>/ (weights are never committed)
 
-Each version folder holds
-  bundle.json   structure and settings (plain JSON)
-  bundle.npz    the numbers (plain arrays; loaded with allow_pickle=False)
-  metrics.json  evaluation results
-  model_card.md human-readable summary
-ACTIVE.json names the version in use; if absent the zero-shot baseline is used.
-
-No pickle anywhere: a model file can't run code when loaded.
+Plain JSON + arrays, no pickle, so a model file can't run code when loaded
 """
 
 from __future__ import annotations
@@ -17,7 +10,7 @@ from pathlib import Path
 
 import numpy as np
 
-from vision.heads import FlagClassifier, RoomClassifier, condition_head_from_state
+from vision.heads import CONDITION_HEADS, FlagClassifier, RoomClassifier
 from vision.predict import ModelBundle
 
 
@@ -65,12 +58,12 @@ def load_bundle(models_dir: Path, version: str) -> ModelBundle:
         return {k[len(prefix) :]: v for k, v in arrays.items() if k.startswith(prefix)}
 
     head_arrays = sub("head/")
-    for name in ("boot_coef", "boot_intercept", "const"):  # absent when never set
+    for name in ("boot_coef", "boot_intercept", "const"):  # Absent when never set
         head_arrays.setdefault(name, None)
     return ModelBundle(
         version=s["version"],
         backbone_id=s["backbone_id"],
-        condition_head=condition_head_from_state(s["head"], head_arrays),
+        condition_head=CONDITION_HEADS[s["head"]["kind"]].from_state(s["head"], head_arrays),
         room_clf=RoomClassifier.from_state(s["room"], sub("room/")) if s["room"] else None,
         flag_clfs={
             n: FlagClassifier.from_state(m, sub(f"flag/{n}/")) for n, m in s["flags"].items()
@@ -81,7 +74,7 @@ def load_bundle(models_dir: Path, version: str) -> ModelBundle:
 
 
 def list_versions(models_dir: Path) -> list[dict]:
-    """Newest first. Each item is the version's metrics.json plus its name."""
+    """Newest first. Each item is the version's metrics.json plus its name"""
     out = []
     if not models_dir.exists():
         return out

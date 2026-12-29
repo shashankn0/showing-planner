@@ -1,16 +1,8 @@
-"""Small trainable models that sit on top of frozen photo embeddings.
+"""Small trainable models on top of frozen photo embeddings
 
-Fitting uses scikit-learn; the fitted result is kept as plain NumPy arrays so that
-  * prediction needs only NumPy, and
-  * models are saved as .npz + JSON, never pickle (loading a pickle can run arbitrary code).
-
-Condition is an *ordered* scale (1 worst .. 5 best), so errors should cost more the further off
-they are. Two ordinal approaches are provided and compared on your labels:
-
-  RidgeThresholdHead  regress a number, then learn cut points that turn it into 1..5
-  CornLinearHead      CORN-style chain of "is it better than level k, given it is at least k?"
-                      linear classifiers; rank-consistent by construction (Shi et al. 2021,
-                      arXiv 2111.08851) and gives a probability for each level
+Fitted results are plain NumPy arrays saved as .npz + JSON, never pickle: loading a pickle can run code
+Condition is ordered (1 worst .. 5 best), so two ordinal heads are compared
+CORN is from Shi et al. 2021, arXiv 2111.08851
 """
 
 from __future__ import annotations
@@ -22,7 +14,7 @@ import numpy as np
 from vision.config import ROOMS
 from vision.metrics import quadratic_weighted_kappa
 
-ROOM_SCALE = 0.5  # weight of the room-type one-hot next to a unit-length embedding
+ROOM_SCALE = 0.5  # Weight of the room-type one-hot next to a unit-length embedding
 
 
 def make_features(
@@ -39,7 +31,7 @@ def _sigmoid(z: np.ndarray) -> np.ndarray:
 
 
 def fit_thresholds(pred: np.ndarray, y: np.ndarray) -> list[float]:
-    """Cut points between levels that maximize quadratic weighted kappa on (out-of-fold) predictions."""
+    """Cut points between levels that maximize quadratic weighted kappa on (out-of-fold) predictions"""
     cuts = [1.5, 2.5, 3.5, 4.5]
 
     def score(c: list[float]) -> float:
@@ -59,9 +51,6 @@ def fit_thresholds(pred: np.ndarray, y: np.ndarray) -> list[float]:
     return cuts
 
 
-# ------------------------------------------------------------------ condition heads
-
-
 @dataclass
 class RidgeThresholdHead:
     kind: str = "ridge"
@@ -73,23 +62,31 @@ class RidgeThresholdHead:
     boot_intercept: np.ndarray | None = None  # (B,)
 
     def fit(
-        self, X: np.ndarray, y: np.ndarray, seed: int = 0, n_boot: int = 15
+        self,
+        X: np.ndarray,
+        y: np.ndarray,
+        seed: int = 0,
+        homes: np.ndarray | None = None,
+        n_boot: int = 15,
     ) -> RidgeThresholdHead:
+        """`homes` keeps photos of one home on the same side of every split"""
         from sklearn.linear_model import Ridge, RidgeCV
-        from sklearn.model_selection import KFold, cross_val_predict
+        from sklearn.model_selection import GroupKFold, cross_val_predict
 
         y = np.asarray(y, dtype=float)
         n = len(y)
-        if n >= 15:
-            self.alpha = float(RidgeCV(alphas=np.logspace(-3, 1, 9)).fit(X, y).alpha_)
+        groups = np.arange(n) if homes is None else np.asarray(homes)
+        k = min(5, len(set(groups)))
+        tune = n >= 15 and k >= 2
+        if tune:
+            folds = list(GroupKFold(k, shuffle=True, random_state=seed).split(X, groups=groups))
+            search = RidgeCV(np.logspace(-3, 1, 9), cv=folds, scoring="neg_mean_squared_error")
+            self.alpha = float(search.fit(X, y).alpha_)
         model = Ridge(alpha=self.alpha).fit(X, y)
         self.coef, self.intercept = model.coef_.astype(np.float32), float(model.intercept_)
-        if n >= 15:
-            oof = cross_val_predict(
-                Ridge(alpha=self.alpha), X, y, cv=KFold(5, shuffle=True, random_state=seed)
-            )
-        else:
-            oof = model.predict(X)
+        oof = (
+            cross_val_predict(Ridge(alpha=self.alpha), X, y, cv=folds) if tune else model.predict(X)
+        )
         self.thresholds = fit_thresholds(np.clip(oof, 1, 5), y)
         rng = np.random.default_rng(seed)
         boots = [
@@ -110,7 +107,7 @@ class RidgeThresholdHead:
         return np.digitize(self._raw(X), self.thresholds) + 1
 
     def confidence(self, X: np.ndarray) -> np.ndarray:
-        """1 when bootstrap models agree, falling to 0 when they disagree by a full point."""
+        """1 when bootstrap models agree, falling to 0 when they disagree by a full point"""
         if self.boot_coef is None:
             return np.full(len(X), 0.5)
         preds = np.asarray(X, dtype=np.float32) @ self.boot_coef.T + self.boot_intercept
@@ -134,11 +131,13 @@ class CornLinearHead:
     kind: str = "corn_linear"
     W: np.ndarray | None = None  # (4, d) weights of the four "better than level k?" steps
     b: np.ndarray | None = None  # (4,)
-    const: np.ndarray | None = (
-        None  # (4,) fixed probability for steps with too little data, else nan
-    )
+    # (4,) fixed probability for steps with too little data, else nan
+    const: np.ndarray | None = None
 
-    def fit(self, X: np.ndarray, y: np.ndarray, seed: int = 0) -> CornLinearHead:
+    def fit(
+        self, X: np.ndarray, y: np.ndarray, seed: int = 0, homes: np.ndarray | None = None
+    ) -> CornLinearHead:
+        """Tunes nothing inside, so `homes` is unused and only matches the ridge head"""
         from sklearn.linear_model import LogisticRegression
 
         X = np.asarray(X, dtype=np.float32)
@@ -154,7 +153,7 @@ class CornLinearHead:
                     X[sub], target
                 )
                 self.W[i], self.b[i] = clf.coef_[0], clf.intercept_[0]
-            else:  # too little data for this step: smoothed base rate
+            else:  # Too little data for this step: smoothed base rate
                 self.const[i] = (target.sum() + 1) / (len(target) + 2) if len(target) else 0.5
         return self
 
@@ -192,13 +191,6 @@ class CornLinearHead:
 CONDITION_HEADS = {"ridge": RidgeThresholdHead, "corn_linear": CornLinearHead}
 
 
-def condition_head_from_state(meta: dict, arrays: dict[str, np.ndarray]):  # noqa: ANN201
-    return CONDITION_HEADS[meta["kind"]].from_state(meta, arrays)
-
-
-# ------------------------------------------------------------------ room type and flags
-
-
 @dataclass
 class RoomClassifier:
     classes: list[str] = field(default_factory=list)
@@ -215,7 +207,7 @@ class RoomClassifier:
         return self
 
     def predict_proba(self, X: np.ndarray) -> np.ndarray:
-        """Probabilities in ROOMS order (0 for room types never seen in training)."""
+        """Probabilities in ROOMS order (0 for room types never seen in training)"""
         z = np.asarray(X, dtype=np.float32) @ self.coef.T + self.intercept
         if len(self.classes) == 2:
             p1 = _sigmoid(z[:, 0])

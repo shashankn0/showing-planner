@@ -1,4 +1,4 @@
-"""Predictors: turn photo embeddings into room type, condition, flags (zero-shot or trained)."""
+"""Predictors: photo embeddings to room type, condition, flags (zero-shot or trained)"""
 
 from __future__ import annotations
 
@@ -24,12 +24,11 @@ from vision.zeroshot import ZeroShotModel
 class Prediction:
     room: str
     room_conf: float
-    junk: str | None  # which non-property class this looks like, if any
+    junk: str | None  # Which non-property class this looks like, if any
     junk_conf: float
     condition: float  # 1..5
     condition_conf: float  # 0..1
     flags: dict[str, float]
-    source: str  # "zero-shot" | "trained"
 
 
 class Predictor(Protocol):
@@ -39,8 +38,6 @@ class Predictor(Protocol):
 
 
 class ZeroShotPredictor:
-    source = "zero-shot"
-
     def __init__(self, embedder: Embedder, model: ZeroShotModel | None = None) -> None:
         self.model = model or ZeroShotModel(embedder)
         self.version = f"zeroshot-{slug(embedder.id)}-v1"
@@ -55,7 +52,6 @@ class ZeroShotPredictor:
                 condition=o.condition,
                 condition_conf=o.condition_conf,
                 flags=o.flags,
-                source=self.source,
             )
             for o in self.model.predict(embeddings)
         ]
@@ -73,8 +69,6 @@ class ModelBundle:
 
 
 class TrainedPredictor:
-    source = "trained"
-
     def __init__(self, bundle: ModelBundle, zeroshot: ZeroShotModel | None = None) -> None:
         self.bundle = bundle
         self.zeroshot = zeroshot
@@ -111,7 +105,6 @@ class TrainedPredictor:
                 condition=float(score[i]),
                 condition_conf=float(conf[i]),
                 flags={f: float(flag_vals[f][i]) for f in FLAGS},
-                source=self.source,
             )
             for i in range(n)
         ]

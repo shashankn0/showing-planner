@@ -1,4 +1,4 @@
-"""Vision building blocks that need no model download: metrics, imaging, heads, rollup, registry."""
+"""Vision building blocks that need no model download: metrics, imaging, heads, rollup, registry"""
 
 import numpy as np
 import pytest
@@ -6,16 +6,16 @@ from PIL import Image
 
 pytest.importorskip("sklearn")
 
-from vision import metrics  # noqa: E402
-from vision.config import (  # noqa: E402
+from vision import metrics
+from vision.config import (
     ROOMS,
     VisionConfig,
-    is_holdout_sha,
+    is_holdout_listing,
     load_room_weights,
     save_room_weights,
 )
-from vision.embedders import ColorHistEmbedder, EmbeddingStore, embed_missing  # noqa: E402
-from vision.heads import (  # noqa: E402
+from vision.embedders import ColorHistEmbedder, EmbeddingStore, embed_missing
+from vision.heads import (
     CornLinearHead,
     FlagClassifier,
     RidgeThresholdHead,
@@ -23,37 +23,32 @@ from vision.heads import (  # noqa: E402
     fit_thresholds,
     make_features,
 )
-from vision.imaging import (  # noqa: E402
+from vision.imaging import (
     dhash,
     hamming_hex,
     load_rgb,
     poor_quality_reason,
     quality_metrics,
 )
-from vision.predict import ModelBundle  # noqa: E402
-from vision.registry import (  # noqa: E402
+from vision.predict import ModelBundle
+from vision.registry import (
     active_version,
     list_versions,
     load_bundle,
     save_version,
     set_active,
 )
-from vision.rollup import PhotoRoll, rollup  # noqa: E402
-
-RNG = np.random.default_rng(0)
-
-
-# ------------------------------------------------------------------ metrics
+from vision.rollup import PhotoRoll, rollup
 
 
 def test_qwk_known_values():
     y = [1, 2, 3, 4, 5, 3, 2]
     assert metrics.quadratic_weighted_kappa(y, y) == pytest.approx(1.0)
     off_by_one = [min(5, v + 1) if v < 5 else 4 for v in y]
-    far = [6 - v for v in y]  # reversed scale
+    far = [6 - v for v in y]  # Reversed scale
     assert 0.5 < metrics.quadratic_weighted_kappa(y, off_by_one) < 1.0
     assert metrics.quadratic_weighted_kappa(y, far) < 0
-    assert np.isnan(metrics.quadratic_weighted_kappa([3, 3, 3], [3, 3, 3]))  # undefined
+    assert np.isnan(metrics.quadratic_weighted_kappa([3, 3, 3], [3, 3, 3]))  # Undefined
 
 
 def test_mae_and_group_mae_and_confusion():
@@ -62,9 +57,6 @@ def test_mae_and_group_mae_and_confusion():
     assert per["a"] == (0.5, 2) and per["b"] == (1.0, 2)
     cm = metrics.confusion([1, 1, 2], [1, 2, 2], [1, 2, 3])
     assert cm.tolist() == [[1, 1, 0], [0, 1, 0], [0, 0, 0]]
-
-
-# ------------------------------------------------------------------ imaging
 
 
 def solid(color, size=(400, 300)):
@@ -79,7 +71,7 @@ def noisy(size=(400, 300), seed=1):
 def test_exif_rotation_is_applied(tmp_path):
     im = Image.new("RGB", (200, 100), (255, 0, 0))
     exif = Image.Exif()
-    exif[0x0112] = 6  # "rotate 90 degrees clockwise to display"
+    exif[0x0112] = 6  # "Rotate 90 degrees clockwise to display"
     p = tmp_path / "rot.jpg"
     im.save(p, exif=exif)
     assert load_rgb(p).size == (100, 200)
@@ -107,13 +99,9 @@ def test_quality_flags():
 
 
 def test_holdout_assignment_is_stable_and_about_a_fifth():
-    shas = [f"{i:08x}" + "0" * 56 for i in range(1000)]
-    flags = [is_holdout_sha(s) for s in shas]
-    assert flags == [is_holdout_sha(s) for s in shas]
+    flags = [is_holdout_listing(i) for i in range(1000)]
+    assert flags == [is_holdout_listing(i) for i in range(1000)]
     assert 0.15 < sum(flags) / len(flags) < 0.25
-
-
-# ------------------------------------------------------------------ embeddings cache
 
 
 def test_embedding_cache_computes_once_and_survives_bad_files(tmp_path):
@@ -133,11 +121,8 @@ def test_embedding_cache_computes_once_and_survives_bad_files(tmp_path):
     real = emb.embed_images
     emb.embed_images = lambda imgs: calls.append(len(imgs)) or real(imgs)
     vecs2, _ = embed_missing(store, emb, items[:3], cfg)
-    assert calls == [] and np.allclose(vecs["sha0"], vecs2["sha0"], atol=1e-3)  # all cache hits
+    assert calls == [] and np.allclose(vecs["sha0"], vecs2["sha0"], atol=1e-3)  # All cache hits
     assert all(abs(np.linalg.norm(v) - 1) < 1e-2 for v in vecs.values())
-
-
-# ------------------------------------------------------------------ heads
 
 
 def synthetic(n=240, d=24, seed=0):
@@ -169,14 +154,14 @@ def test_corn_probabilities_are_valid_and_rank_consistent():
     head = CornLinearHead().fit(X, y)
     p = head.predict_proba(X)
     assert np.allclose(p.sum(axis=1), 1.0, atol=1e-6) and (p >= -1e-9).all()
-    # rank consistency: P(y > k) never increases with k
+    # Rank consistency: P(y > k) never increases with k
     gt = 1 - np.cumsum(p, axis=1)[:, :4]
     assert (np.diff(gt, axis=1) <= 1e-9).all()
 
 
 def test_corn_handles_missing_levels_with_tiny_data():
     X, _ = synthetic(n=30)
-    y = np.array([2, 3] * 15)  # levels 1, 4, 5 never seen
+    y = np.array([2, 3] * 15)  # Levels 1, 4, 5 never seen
     head = CornLinearHead().fit(X, y)
     p = head.predict_proba(X)
     assert np.isfinite(p).all() and np.allclose(p.sum(axis=1), 1.0, atol=1e-6)
@@ -185,7 +170,7 @@ def test_corn_handles_missing_levels_with_tiny_data():
 def test_fit_thresholds_improve_agreement_over_default_cuts():
     rng = np.random.default_rng(3)
     y = rng.integers(1, 6, 300)
-    pred = y * 0.6 + 1.2 + rng.normal(scale=0.15, size=300)  # compressed scale
+    pred = y * 0.6 + 1.2 + rng.normal(scale=0.15, size=300)  # Compressed scale
     default = metrics.quadratic_weighted_kappa(y, np.digitize(pred, [1.5, 2.5, 3.5, 4.5]) + 1)
     tuned = metrics.quadratic_weighted_kappa(y, np.digitize(pred, fit_thresholds(pred, y)) + 1)
     assert tuned > default
@@ -203,11 +188,11 @@ def test_room_and_flag_classifiers():
     probs = clf.predict_proba(X)
     assert probs.shape == (90, len(ROOMS))
     assert [ROOMS[i] for i in probs.argmax(axis=1)] == labels
-    assert probs[:, ROOMS.index("exterior")].sum() == 0  # never seen in training
+    assert probs[:, ROOMS.index("exterior")].sum() == 0  # Never seen in training
     two = RoomClassifier().fit(
         X[labels_mask(labels, rooms[:2])], [r for r in labels if r in rooms[:2]]
     )
-    assert two.predict_proba(X[:4]).shape == (4, len(ROOMS))  # binary case works too
+    assert two.predict_proba(X[:4]).shape == (4, len(ROOMS))  # Binary case works too
     flag = FlagClassifier().fit(X, np.array([r == "bath" for r in labels]))
     p = flag.predict_proba(X)
     assert p[[i for i, r in enumerate(labels) if r == "bath"]].mean() > 0.8
@@ -215,9 +200,6 @@ def test_room_and_flag_classifiers():
 
 def labels_mask(labels, keep):
     return np.array([r in keep for r in labels])
-
-
-# ------------------------------------------------------------------ registry (no pickle)
 
 
 def test_bundle_round_trips_without_pickle(tmp_path):
@@ -265,9 +247,6 @@ def test_registry_active_version_and_listing(tmp_path):
     assert active_version(tmp_path) is None
 
 
-# ------------------------------------------------------------------ rollup
-
-
 W = {"kitchen": 3.0, "bath": 2.5, "exterior": 2.0, "living": 1.5, "bedroom": 1.0, "other": 0.5}
 
 
@@ -279,7 +258,7 @@ def test_rollup_weights_rooms_and_names_the_worst():
     ]  # fmt: skip
     r = rollup(photos, W)
     assert r.worst_room == "kitchen" and r.worst_room_score == pytest.approx(2.1)
-    # weighted mean: (2.1*3 + 4*2.5 + 4.5*2 + 5*1) / (3+2.5+2+1)
+    # Weighted mean: (2.1*3 + 4*2.5 + 4.5*2 + 5*1) / (3+2.5+2+1)
     assert r.overall == pytest.approx((2.1 * 3 + 4 * 2.5 + 4.5 * 2 + 5 * 1) / 8.5, abs=1e-3)
     assert r.by_room["bedroom"]["n"] == 3 and not r.missing_core_rooms
     assert r.n_photos_used == 7 and not r.limited_coverage
@@ -298,14 +277,14 @@ def test_rollup_flags_limited_coverage_and_handles_edge_cases():
     empty = rollup([], W)
     assert empty.overall is None and empty.worst_room is None
     zero_weight = rollup([PhotoRoll("kitchen", 3.0, 1.0)], {**W, "kitchen": 0.0})
-    assert zero_weight.overall is None  # ignoring the only room leaves nothing to score
+    assert zero_weight.overall is None  # Ignoring the only room leaves nothing to score
     only_other = rollup([PhotoRoll("other", 2.0, 1.0)], W)
     assert only_other.worst_room is None and only_other.overall == pytest.approx(2.0)
 
 
 def test_rollup_trusts_confident_photos_more():
     r = rollup([PhotoRoll("kitchen", 5.0, 1.0), PhotoRoll("kitchen", 1.0, 0.0)], W)
-    assert r.by_room["kitchen"]["score"] > 3.5  # the zero-confidence photo still counts a bit
+    assert r.by_room["kitchen"]["score"] > 3.5  # The zero-confidence photo still counts a bit
 
 
 def test_room_weights_can_be_overridden_per_user(tmp_path):
@@ -313,4 +292,4 @@ def test_room_weights_can_be_overridden_per_user(tmp_path):
     assert base["kitchen"] > base["bedroom"]
     save_room_weights(tmp_path, {**base, "kitchen": 5.0, "bedroom": -3})
     mine = load_room_weights(tmp_path)
-    assert mine["kitchen"] == 5.0 and mine["bedroom"] == 0.0  # negative values clamp to 0
+    assert mine["kitchen"] == 5.0 and mine["bedroom"] == 0.0  # Negative values clamp to 0

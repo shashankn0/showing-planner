@@ -1,6 +1,4 @@
-"""End-to-end vision flow with fake models: scoring, exclusion, rollup, training, activation."""
-
-import io
+"""End-to-end vision flow with fake models: scoring, exclusion, rollup, training, activation"""
 
 import numpy as np
 import pytest
@@ -9,37 +7,37 @@ from sqlalchemy import func, select
 
 pytest.importorskip("sklearn")
 
-from core.config import Settings  # noqa: E402
-from core.db import init_db, session_scope  # noqa: E402
-from core.models import Label, Listing, ListingScore, Photo, PhotoScore  # noqa: E402
-from core.store import upsert_listings  # noqa: E402
-from sources.base import RawListing  # noqa: E402
-from sources.photos import ingest_photos  # noqa: E402
-from tests.fakes import FakeClip, bath_prompts, floor_plan_prompts, kitchen_prompts  # noqa: E402
-from vision.active import (  # noqa: E402
+from core.config import Settings
+from core.db import init_db, session_scope
+from core.models import Label, Listing, ListingScore, Photo, PhotoScore
+from core.store import upsert_listings
+from sources.base import RawListing
+from sources.photos import ingest_photos
+from tests.fakes import FakeClip, bath_prompts, floor_plan_prompts, kitchen_prompts
+from vision.active import (
     HOLDOUT_EVERY,
     _farthest_first,
     interleave_holdout,
     pick_diverse,
     pick_informative,
 )
-from vision.config import (  # noqa: E402
+from vision.config import (
     REASON_KEEP,
     REASON_MANUAL,
     VisionConfig,
-    is_holdout_sha,
+    is_holdout_listing,
 )
-from vision.embedders import ColorHistEmbedder, EmbeddingStore, VisionUnavailable  # noqa: E402
-from vision.pipeline import refresh_rollups, score_photos  # noqa: E402
-from vision.registry import active_version, save_version, set_active  # noqa: E402
-from vision.runtime import build_runtime  # noqa: E402
-from vision.train import TrainingError, train_and_evaluate  # noqa: E402
+from vision.embedders import ColorHistEmbedder, EmbeddingStore, VisionUnavailable
+from vision.pipeline import refresh_rollups, score_photos
+from vision.registry import active_version, save_version, set_active
+from vision.runtime import build_runtime
+from vision.train import TrainingError, train_and_evaluate
 
 RED, BLUE, GRAY = (200, 30, 30), (30, 30, 200), (128, 128, 128)
 
 
 def noisy_color(color, seed, size=(420, 320), sigma=5):
-    """A photo-like image: a base color plus a random blocky pattern (structure) plus fine noise."""
+    """A photo-like image: a base color plus a random blocky pattern (structure) plus fine noise"""
     rng = np.random.default_rng(seed)
     blocks = rng.normal(0, 18, (6, 8, 1))
     pattern = np.kron(blocks, np.ones((size[1] // 6 + 1, size[0] // 8 + 1, 1)))[
@@ -65,14 +63,14 @@ def settings(tmp_path, monkeypatch):
 @pytest.fixture
 def clip():
     c = FakeClip()
-    c.mark(RED, kitchen_prompts())  # red photos "are" kitchens
-    c.mark(BLUE, bath_prompts())  # blue photos "are" bathrooms
-    c.mark(GRAY, floor_plan_prompts())  # gray photos "are" floor plans
+    c.mark(RED, kitchen_prompts())  # Red photos "are" kitchens
+    c.mark(BLUE, bath_prompts())  # Blue photos "are" bathrooms
+    c.mark(GRAY, floor_plan_prompts())  # Gray photos "are" floor plans
     return c
 
 
 def make_listing(settings, tmp_path, specs, mls="L1"):
-    """specs: list of (color, seed). Returns the listing id."""
+    """specs: list of (color, seed). Returns the listing id"""
     with session_scope(settings) as s:
         upsert_listings(
             s,
@@ -91,7 +89,7 @@ def make_listing(settings, tmp_path, specs, mls="L1"):
 
 
 def photos_of(s, red_value):
-    """Photos whose marker color has this red channel (200 = kitchen, 30 = bath, 128 = floor plan)."""
+    """Photos whose marker color has this red channel (200 = kitchen, 30 = bath, 128 = floor plan)"""
     return [
         p
         for p in s.scalars(select(Photo).order_by(Photo.id))
@@ -101,9 +99,6 @@ def photos_of(s, red_value):
 
 def runtime_for(settings, embedder):
     return build_runtime(settings, VisionConfig(), embedder=embedder)
-
-
-# ------------------------------------------------------------------ scoring
 
 
 def test_scoring_assigns_rooms_excludes_junk_and_rolls_up(settings, tmp_path, clip):
@@ -160,7 +155,7 @@ def test_rerun_is_idempotent_and_reuses_the_embedding_cache(settings, tmp_path, 
     assert (first.scored, second.scored, second.already_scored) == (3, 0, 3)
     assert clip.image_calls == calls_after_first
     again = score_photos(settings, rt, rescore=True)
-    assert again.scored == 3 and clip.image_calls == calls_after_first  # recomputed from cache
+    assert again.scored == 3 and clip.image_calls == calls_after_first  # Recomputed from cache
     with session_scope(settings) as s:
         assert s.scalar(select(func.count()).select_from(PhotoScore)) == 3
         assert s.scalar(select(func.count()).select_from(ListingScore)) == 1
@@ -171,8 +166,8 @@ def test_manual_choices_are_never_overridden(settings, tmp_path, clip):
     rt = runtime_for(settings, clip)
     with session_scope(settings) as s:
         kitchens, plans = photos_of(s, 200), photos_of(s, 128)
-        kitchens[0].excluded, kitchens[0].exclude_reason = True, REASON_MANUAL  # user dropped one
-        plans[0].exclude_reason = REASON_KEEP  # user insists a "floor plan" is wanted
+        kitchens[0].excluded, kitchens[0].exclude_reason = True, REASON_MANUAL  # User dropped one
+        plans[0].exclude_reason = REASON_KEEP  # User insists a "floor plan" is wanted
         dropped_id, kept_id, other_plan_id = kitchens[0].id, plans[0].id, plans[1].id
     rep = score_photos(settings, rt)
     with session_scope(settings) as s:
@@ -180,7 +175,7 @@ def test_manual_choices_are_never_overridden(settings, tmp_path, clip):
         assert dropped.excluded and dropped.exclude_reason == REASON_MANUAL
         assert not s.scalar(
             select(PhotoScore).where(PhotoScore.photo_id == dropped_id)
-        )  # not scored
+        )  # Not scored
         assert not kept.excluded and kept.exclude_reason == REASON_KEEP
         assert other.excluded and other.exclude_reason == "auto: floor plan"
     assert rep.scored == 3
@@ -228,9 +223,6 @@ def test_runtime_needs_a_clip_backbone_or_a_trained_model(settings):
         build_runtime(settings, VisionConfig(), embedder=ColorHistEmbedder())
 
 
-# ------------------------------------------------------------------ labels -> train -> activate
-
-
 LEVEL_COLORS = {
     1: (220, 20, 20),
     2: (20, 200, 20),
@@ -240,12 +232,18 @@ LEVEL_COLORS = {
 }
 
 
-def make_labeled_listing(settings, tmp_path, n_per_level=16):
-    """Photos whose color encodes the true condition, so a head can learn it from ColorHist."""
+def make_labeled_listing(settings, tmp_path, n_per_level=16, n_homes=20):
+    """Photos whose color encodes the true condition, so a head can learn it from ColorHist"""
     rooms = ["kitchen", "bath", "bedroom"]
     with session_scope(settings) as s:
-        upsert_listings(s, [RawListing("manual", "1 Label St", "Testville", "GA", "30301")])
-        listing = s.scalar(select(Listing))
+        upsert_listings(
+            s,
+            [
+                RawListing("manual", f"{i} Label St", "Testville", "GA", "30301")
+                for i in range(1, n_homes + 1)
+            ],
+        )
+        listings = list(s.scalars(select(Listing).order_by(Listing.id)))
         files, truth = [], []
         for lvl, color in LEVEL_COLORS.items():
             for i in range(n_per_level):
@@ -256,11 +254,12 @@ def make_labeled_listing(settings, tmp_path, n_per_level=16):
                     )
                 )
                 truth.append(lvl)
-        ingest_photos(s, settings, listing, files)
+        for i, listing in enumerate(listings):
+            ingest_photos(s, settings, listing, files[i::n_homes])
         photos = list(s.scalars(select(Photo).order_by(Photo.id)))
         by_name = {p.path.split("_", 1)[-1]: p for p in photos}
         for f, lvl in zip(files, truth, strict=True):
-            p = next(p for p in photos if p.path.endswith(f.name) or f.name in p.path)
+            p = next(p for p in photos if f.name in p.path)
             s.add(
                 Label(
                     photo_id=p.id,
@@ -324,16 +323,102 @@ def test_training_refuses_too_few_labels_with_a_helpful_message(settings, tmp_pa
         train_and_evaluate(settings, s, ColorHistEmbedder(), VisionConfig())
 
 
+def test_training_refuses_photos_from_too_few_homes(settings, tmp_path):
+    make_labeled_listing(settings, tmp_path, n_homes=2)
+    with session_scope(settings) as s, pytest.raises(TrainingError, match="more homes"):
+        train_and_evaluate(settings, s, ColorHistEmbedder(), VisionConfig())
+
+
+def test_cross_validation_never_splits_a_home(monkeypatch):
+    from vision import train
+
+    seen = []
+
+    class Spy:
+        def fit(self, X, y, seed=0, homes=None):
+            self.train = set(X[:, 0])
+            return self
+
+        def predict_score(self, X):
+            seen.append(self.train & set(X[:, 0]))
+            return X[:, 0]
+
+        predict_class = predict_score
+
+    monkeypatch.setitem(train.CONDITION_HEADS, "spy", Spy)
+    homes = np.repeat(np.arange(6), 4)
+    train._oof("spy", homes[:, None], np.ones(24), homes, 3, 0)
+    assert seen and not any(seen)
+
+
+def test_condition_is_tested_with_guessed_rooms(settings, tmp_path, monkeypatch):
+    """The app never knows the true room, so typed rooms must not reach the condition model"""
+    from vision import train
+
+    used = []
+    real = train.make_features
+    monkeypatch.setattr(train, "make_features", lambda X, r: used.append(list(r)) or real(X, r))
+    monkeypatch.setattr(train, "MIN_ROOM_LABELS", 10_000)  # No room model, no zero-shot
+    make_labeled_listing(settings, tmp_path)
+    with session_scope(settings) as s:
+        train_and_evaluate(settings, s, ColorHistEmbedder(), VisionConfig())
+    assert used and set(used[0]) == {"other"}
+
+
+def test_room_guesses_come_from_a_model_that_never_saw_the_home(settings, tmp_path, monkeypatch):
+    from vision import train
+
+    class Spy:
+        """Says kitchen for photos it was trained on and bath for new ones"""
+
+        def fit(self, X, rooms, seed=0):
+            self.known = {x.tobytes() for x in X}
+            return self
+
+        def predict_proba(self, X):
+            out = np.zeros((len(X), len(train.ROOMS)))
+            for i, x in enumerate(X):
+                room = "kitchen" if x.tobytes() in self.known else "bath"
+                out[i, train.ROOMS.index(room)] = 1
+            return out
+
+    used = []
+    real = train.make_features
+    monkeypatch.setattr(train, "make_features", lambda X, r: used.append(list(r)) or real(X, r))
+    monkeypatch.setattr(train, "RoomClassifier", Spy)
+    make_labeled_listing(settings, tmp_path)
+    with session_scope(settings) as s:
+        train_and_evaluate(settings, s, ColorHistEmbedder(), VisionConfig())
+    assert used and set(used[0]) == {"bath"}
+
+
+def test_ridge_tuning_never_splits_a_home(monkeypatch):
+    import sklearn.model_selection as ms
+
+    from vision.heads import RidgeThresholdHead
+
+    seen = []
+    real = ms.cross_val_predict
+    monkeypatch.setattr(
+        ms, "cross_val_predict", lambda *a, cv, **k: seen.extend(cv) or real(*a, cv=cv, **k)
+    )
+    rng = np.random.default_rng(0)
+    homes = np.repeat(np.arange(6), 5)
+    RidgeThresholdHead().fit(rng.normal(size=(30, 4)), rng.integers(1, 6, 30), homes=homes)
+    assert seen and all(not set(homes[tr]) & set(homes[va]) for tr, va in seen)
+
+
 def test_holdout_photos_never_enter_training(settings, tmp_path):
     make_labeled_listing(settings, tmp_path)
     with session_scope(settings) as s:
         bundle, metrics, _ = train_and_evaluate(settings, s, ColorHistEmbedder(), VisionConfig())
-        holdout = sum(is_holdout_sha(p.sha256) for p in s.scalars(select(Photo)))
+        holdout = sum(is_holdout_listing(p.listing_id) for p in s.scalars(select(Photo)))
+    assert holdout > 0
     assert metrics["n_holdout"] == holdout and metrics["n_train_pool"] == 80 - holdout
 
 
 def test_baseline_vs_trained_comparison_is_reported_when_zero_shot_exists(settings, tmp_path, clip):
-    """With a text-capable backbone the zero-shot baseline is scored on the same photos."""
+    """With a text-capable backbone the zero-shot baseline is scored on the same photos"""
     from vision.zeroshot import ZeroShotModel
 
     make_labeled_listing(settings, tmp_path)
@@ -352,9 +437,6 @@ def test_embeddings_are_stored_once_per_photo_and_backbone(settings, tmp_path, c
     assert len(list(store.dir.glob("*.npy"))) == 2
 
 
-# ------------------------------------------------------------------ active learning
-
-
 def clusters(n_per=20, k=4, d=16, seed=0):
     rng = np.random.default_rng(seed)
     centers = rng.normal(size=(k, d))
@@ -366,7 +448,7 @@ def clusters(n_per=20, k=4, d=16, seed=0):
 def test_farthest_first_spreads_across_clusters():
     X, group = clusters()
     picks = _farthest_first(X, 4)
-    assert len(set(group[picks])) == 4  # one per cluster, no wasted near-duplicates
+    assert len(set(group[picks])) == 4  # One per cluster, no wasted near-duplicates
 
 
 def test_cold_start_covers_every_cluster_and_room_type():
@@ -400,14 +482,8 @@ def test_holdout_photos_are_interleaved_at_a_steady_rate():
     )
 
 
-def test_png_bytes_helper_sanity():
-    buf = io.BytesIO()
-    noisy_color(RED, 1).save(buf, "PNG")
-    assert buf.tell() > 1000
-
-
 def test_flat_images_are_not_mistaken_for_duplicates_of_each_other(settings, tmp_path, clip):
-    """Two different plain-colored images share a trivial hash; they must not be called duplicates."""
+    """Two different plain-colored images share a trivial hash, they must not be called duplicates"""
     with session_scope(settings) as s:
         upsert_listings(s, [RawListing("manual", "5 Flat St", "Testville", "GA", "30301")])
         listing = s.scalar(select(Listing))
@@ -425,11 +501,12 @@ def test_flat_images_are_not_mistaken_for_duplicates_of_each_other(settings, tmp
 def test_rescanned_copies_are_caught_by_hash_plus_embedding_but_other_views_are_not(
     settings, tmp_path, clip
 ):
-    """Re-encoded copies of one photo (contrast shifted) differ by a few hash bits; a different
-    photo of a similar-colored scene must not be swallowed."""
+    """Re-encoded copies of one photo (contrast shifted) differ by a few hash bits, a different
+    photo of a similar-colored scene must not be swallowed
+    """
     base = noisy_color(RED, 21)
-    rescanned = base.point(lambda v: int(np.clip((v - 128) * 1.25 + 128, 0, 255)))  # more contrast
-    other_view = noisy_color(RED, 22)  # same "kitchen" color, different structure
+    rescanned = base.point(lambda v: int(np.clip((v - 128) * 1.25 + 128, 0, 255)))  # More contrast
+    other_view = noisy_color(RED, 22)  # Same "kitchen" color, different structure
     with session_scope(settings) as s:
         upsert_listings(s, [RawListing("manual", "7 Scan St", "Testville", "GA", "30301")])
         listing = s.scalar(select(Listing))
@@ -440,7 +517,7 @@ def test_rescanned_copies_are_caught_by_hash_plus_embedding_but_other_views_are_
     with session_scope(settings) as s:
         excluded = [p for p in s.scalars(select(Photo)) if p.excluded]
     assert rep.excluded_duplicates == len(excluded) == 1
-    assert excluded[0].path.endswith("b.jpg") or excluded[0].width == 400  # the smaller re-scan
+    assert excluded[0].path.endswith("b.jpg") or excluded[0].width == 400  # The smaller re-scan
 
 
 def test_loose_hash_match_alone_is_not_enough():
@@ -468,10 +545,10 @@ def test_loose_hash_match_alone_is_not_enough():
         exclude_reason=None,
     )  # 8 bits apart
     unit = lambda v: np.array(v, dtype=np.float32) / np.linalg.norm(v)  # noqa: E731
-    far = {1: unit([1, 0, 0]), 2: unit([0.6, 0.8, 0])}  # different scene
-    near = {1: unit([1, 0, 0]), 2: unit([0.99, 0.05, 0])}  # same scene
+    far = {1: unit([1, 0, 0]), 2: unit([0.6, 0.8, 0])}  # Different scene
+    near = {1: unit([1, 0, 0]), 2: unit([0.99, 0.05, 0])}  # Same scene
     assert _cluster_duplicates([a, b], cfg, lambda p: far[p.id]) == []
     assert [(d.id, k.id) for d, k in _cluster_duplicates([a, b], cfg, lambda p: near[p.id])] == [
         (2, 1)
     ]
-    assert _cluster_duplicates([a, b], cfg, lambda p: None) == []  # no embedding: stay cautious
+    assert _cluster_duplicates([a, b], cfg, lambda p: None) == []  # No embedding: stay cautious
