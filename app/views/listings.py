@@ -1,19 +1,19 @@
-"""Listings: import any export, add by address, attach photos, manage listings."""
+"""Listings: import any export, add by address, attach photos, manage listings"""
 
 from __future__ import annotations
 
 import hashlib
 
 import streamlit as st
-from sqlalchemy import select
 
 from app import services
+from app.planning import detach_from_routes
 from app.ui import context, data_note
 from core.db import session_scope
+from core.geocoding import Geocoder
 from core.models import Listing
 from sources.columns import FIELDS
 from sources.csv_import import ImportAnalysis, analyze_file, analyze_table
-from sources.profiles import load_profiles
 from sources.rentcast import RentCastError
 
 NONE = "(none)"
@@ -60,8 +60,8 @@ def render() -> None:
         _all_tab(settings)
 
 
-def demo_button(settings, key: str) -> None:  # noqa: ANN001
-    """One click to try the app with clearly-labeled synthetic listings."""
+def demo_button(settings, key: str) -> None:
+    """One click to try the app with clearly-labeled synthetic listings"""
     if st.button(
         "Try it with demo listings", key=key, help="60 made-up listings, labeled as demo data."
     ):
@@ -72,12 +72,10 @@ def demo_button(settings, key: str) -> None:  # noqa: ANN001
         )
 
 
-# ------------------------------------------------------------------ search (RentCast)
-
 PROPERTY_TYPES = ["Single Family", "Condo", "Townhouse", "Manufactured", "Multi-Family"]
 
 
-def _search_tab(settings) -> None:  # noqa: ANN001
+def _search_tab(settings) -> None:
     st.write(
         "Search active for-sale listings by city or ZIP using **RentCast**, a licensed data "
         "service (no scraping). You use your own RentCast key."
@@ -141,14 +139,10 @@ def _search_tab(settings) -> None:  # noqa: ANN001
             st.caption(f"{res.skipped} result(s) had no usable address and were skipped.")
 
 
-# ------------------------------------------------------------------ import
-
-
-def _import_tab(settings) -> None:  # noqa: ANN001
+def _import_tab(settings) -> None:
     st.write(
-        "Upload **any** spreadsheet or export that has addresses: an MLS export, a portal "
-        "download, a list you made yourself. The app works out which column is which; you "
-        "confirm below. Only an address is required."
+        "Upload a spreadsheet or export with addresses: an MLS export, a portal download, or "
+        "your own list. Check the detected columns below. Only an address is required."
     )
     up = st.file_uploader("CSV, TSV, TXT or Excel (.xlsx) file", type=["csv", "tsv", "txt", "xlsx"])
     if up is None:
@@ -172,7 +166,8 @@ def _import_tab(settings) -> None:  # noqa: ANN001
     if base.profile_name:
         st.success(f"Recognized your saved layout “{base.profile_name}”.")
     for note in base.warnings:
-        st.warning(note) if "No address" in note or "photo" in note.lower() else st.info(note)
+        show = st.warning if "No address" in note or "photo" in note.lower() else st.info
+        show(note)
 
     headers = base.table.headers
     selections: dict[str, str] = {}
@@ -201,7 +196,7 @@ def _import_tab(settings) -> None:  # noqa: ANN001
         if v != base.mapping.get(f, NONE)
     }
     analysis = analyze_table(base.table, settings.mappings_dir, overrides) if overrides else base
-    if overrides and base.profile_name:  # a manual change means it's no longer the saved layout
+    if overrides and base.profile_name:  # A manual change means it's no longer the saved layout
         analysis.profile_name = None
 
     if not analysis.is_importable:
@@ -267,10 +262,7 @@ def _show_summary(summary: services.ImportSummary) -> None:
             st.caption(m)
 
 
-# ------------------------------------------------------------------ add by address
-
-
-def _add_tab(settings) -> None:  # noqa: ANN001
+def _add_tab(settings) -> None:
     st.write("Type or paste addresses, one per line. You can add details later.")
     text = st.text_area(
         "Addresses",
@@ -283,10 +275,7 @@ def _add_tab(settings) -> None:  # noqa: ANN001
         _show_summary(summary)
 
 
-# ------------------------------------------------------------------ photos
-
-
-def _photos_tab(settings) -> None:  # noqa: ANN001
+def _photos_tab(settings) -> None:
     st.write(
         "Point to a folder (or upload a zip) of listing photos. Photos are matched to listings "
         "by **MLS number** or **address** found in the folder or file names. Nothing is "
@@ -300,7 +289,7 @@ def _photos_tab(settings) -> None:  # noqa: ANN001
             "- Folder names can have extra words: `7000101 - Sample Way`\n"
             "- Anything that can't be matched, you assign by hand below."
         )
-    # A hosted server can't see the visitor's folders, so only zip upload makes sense there.
+    # A hosted server can't see the visitor's folders, so only zip upload works there
     where = (
         "A zip file"
         if settings.hosted
@@ -339,7 +328,7 @@ def _photos_tab(settings) -> None:  # noqa: ANN001
     _photo_assignment_ui(settings, scan, mode)
 
 
-def _photo_assignment_ui(settings, scan: services.PhotoScan, mode: str) -> None:  # noqa: ANN001
+def _photo_assignment_ui(settings, scan: services.PhotoScan, mode: str) -> None:
     rep = scan.report
     n_photos = sum(len(g.files) for g in scan.groups)
     st.write(f"Found **{n_photos}** photos in **{len(scan.groups)}** set(s).")
@@ -403,10 +392,7 @@ def _photo_assignment_ui(settings, scan: services.PhotoScan, mode: str) -> None:
         st.session_state.pop("photo_scan", None)
 
 
-# ------------------------------------------------------------------ all listings
-
-
-def _all_tab(settings) -> None:  # noqa: ANN001
+def _all_tab(settings) -> None:
     df = services.listings_table(settings)
     if df.empty:
         st.info("No listings yet. Import a file or add an address to get started.")
@@ -439,9 +425,7 @@ def _all_tab(settings) -> None:  # noqa: ANN001
     _edit_panel(settings, int(df.iloc[rows[0]]["ID"]))
 
 
-def _edit_panel(settings, listing_id: int) -> None:  # noqa: ANN001
-    from core.geocoding import Geocoder
-
+def _edit_panel(settings, listing_id: int) -> None:
     with session_scope(settings) as s:
         lst = s.get(Listing, listing_id)
         if lst is None:
@@ -478,15 +462,6 @@ def _edit_panel(settings, listing_id: int) -> None:  # noqa: ANN001
             st.toast("Saved.")
         confirm = b3.checkbox("Confirm delete")
         if b3.button("Delete listing", disabled=not confirm):
+            detach_from_routes(s, lst.id)
             s.delete(lst)
             st.rerun()
-        _ = b2
-
-
-def saved_layouts(settings) -> list:  # noqa: ANN001
-    return load_profiles(settings.mappings_dir)
-
-
-def listing_count(settings) -> int:  # noqa: ANN001
-    with session_scope(settings) as s:
-        return len(list(s.scalars(select(Listing.id))))
