@@ -1,8 +1,6 @@
-"""US address parsing and normalization.
+"""US address parsing and normalization
 
-Deliberately dependency-free. Good enough to (a) split common "street, city, ST zip" strings,
-(b) build a stable de-duplication key, and (c) format a one-line address for geocoders.
-Geocoders do the heavy lifting on messy input; we only need to be consistent.
+Deliberately dependency-free: geocoders handle messy input, we only need to be consistent
 """
 
 from __future__ import annotations
@@ -75,15 +73,15 @@ def normalize_zip(value: object) -> str | None:
     if not v:
         return None
     digits = re.sub(r"\D", "", v.split("-")[0])
-    if len(digits) == 4:  # leading zero eaten by a spreadsheet
+    if len(digits) == 4:  # Leading zero eaten by a spreadsheet
         digits = digits.zfill(5)
     return digits if len(digits) == 5 else None
 
 
 def split_unit(street: str) -> tuple[str, str | None]:
-    """'123 Main St Apt 4B' -> ('123 Main St', '4B')."""
+    """'123 Main St Apt 4B' -> ('123 Main St', '4B')"""
     s = clean(street)
-    m = _UNIT_TAIL.search(s) or None
+    m = _UNIT_TAIL.search(s)
     if m:
         return s[: m.start()].strip(" ,"), m.group(2).upper()
     m = _UNIT_HASH_TAIL.search(s)
@@ -93,13 +91,9 @@ def split_unit(street: str) -> tuple[str, str | None]:
 
 
 def normalize_street(street: str) -> str:
-    """Uppercase, strip punctuation, abbreviate suffixes and directionals (for keys only)."""
+    """Uppercase, strip punctuation, abbreviate suffixes and directionals (for keys only)"""
     s = re.sub(r"[^\w\s#-]", " ", clean(street).upper())
-    tokens = [t for t in s.split() if t]
-    out = []
-    for t in tokens:
-        out.append(DIRECTIONALS.get(t) or STREET_SUFFIXES.get(t) or t)
-    return " ".join(out)
+    return " ".join(DIRECTIONALS.get(t) or STREET_SUFFIXES.get(t) or t for t in s.split())
 
 
 def looks_like_unit(text: str) -> bool:
@@ -111,10 +105,10 @@ def looks_like_unit(text: str) -> bool:
 def parse_full_address(
     text: object, default_city: str | None = None, default_state: str | None = None
 ) -> ParsedAddress:
-    """Split '123 Main St, Atlanta, GA 30301' (and common variants) into parts.
+    """Split '123 Main St, Atlanta, GA 30301' (and common variants) into parts
 
-    Handles: missing zip/state/city, 'GA, 30301', 'Georgia', unit as its own comma part, and
-    'City ST ZIP' with no comma before the state.
+    Handles missing zip/state/city, 'GA, 30301', 'Georgia', unit as its own comma part, and
+    'City ST ZIP' with no comma before the state
     """
     raw = clean(text)
     if not raw:
@@ -123,7 +117,7 @@ def parse_full_address(
     result = ParsedAddress()
 
     def take_tail_state_zip(tail: str) -> tuple[str | None, str | None, str | None]:
-        """Return (leading_text, state, zip) parsed from a trailing chunk."""
+        """Return (leading_text, state, zip) parsed from a trailing chunk"""
         t = tail.strip()
         m = re.match(r"^(?P<state>[A-Za-z]{2}|[A-Za-z ]{4,})\.?\s*(?P<zip>\d{5}(?:-\d{4})?)?$", t)
         if m and normalize_state(m.group("state")):
@@ -211,7 +205,7 @@ def address_key(
     state: str | None,
     postal_code: str | None,
 ) -> str:
-    """Stable key for matching the same property across exports."""
+    """Stable key for matching the same property across exports"""
     parts = [normalize_street(street or ""), (unit or "").upper()]
     if postal_code:
         parts.append(postal_code[:5])
@@ -221,15 +215,14 @@ def address_key(
 
 
 def street_tokens(text: str) -> set[str]:
-    """Tokens used to match folder/file names to addresses."""
+    """Tokens used to match folder/file names to addresses"""
     return {t for t in normalize_street(text).replace("-", " ").split() if t}
 
 
 def is_plausible_street(street: str | None, *context_parts: object) -> bool:
-    """Reject junk like 'hello' or 'N/A' without rejecting 'Peachtree Rd, Atlanta' (vacant land).
+    """Reject junk like 'hello' or 'N/A' without rejecting 'Peachtree Rd, Atlanta' (vacant land)
 
-    A street is plausible if it has a house number, or the row also names a city/state/ZIP that
-    came from the data itself (not from Settings defaults).
+    Plausible = has a house number, or the data itself (not Settings defaults) names a city/state/ZIP
     """
     st = clean(street)
     if len(st) < 3:

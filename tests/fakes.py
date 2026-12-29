@@ -1,4 +1,4 @@
-"""Test doubles for the vision stack: fast, deterministic, no model downloads."""
+"""Test doubles for the vision stack: fast, deterministic, no model downloads"""
 
 import hashlib
 
@@ -6,7 +6,7 @@ import numpy as np
 from PIL import Image
 
 from vision.embedders import _l2
-from vision.zeroshot import FLAG_PROMPTS, JUNK_PROMPTS, LEVEL_PROMPTS, NOUN, ROOM_PROMPTS
+from vision.zeroshot import JUNK_PROMPTS, ROOM_PROMPTS
 
 
 def text_vec(text: str, dim: int = 64) -> np.ndarray:
@@ -15,15 +15,16 @@ def text_vec(text: str, dim: int = 64) -> np.ndarray:
 
 
 def class_vec(prompts: list[str]) -> np.ndarray:
-    """What ZeroShotModel builds for a class: unit(mean(unit text vectors))."""
+    """What ZeroShotModel builds for a class: unit(mean(unit text vectors))"""
     v = _l2(np.stack([text_vec(p) for p in prompts])).mean(axis=0, keepdims=True)
     return _l2(v)[0]
 
 
 class FakeClip:
-    """Pretends to be a CLIP model. Text vectors are hash-random; images painted a 'marker' color
-    get exactly the vector of a chosen class, so zero-shot picks it. Other images get a vector from
-    their average color, so same-looking photos stay close together."""
+    """Fake CLIP model: images painted a 'marker' color get exactly a chosen class's vector
+
+    Other images get a vector from their average color, so same-looking photos stay close
+    """
 
     id = "fakeclip"
     supports_text = True
@@ -66,6 +67,3 @@ def bath_prompts() -> list[str]:
 
 def floor_plan_prompts() -> list[str]:
     return JUNK_PROMPTS["floor_plan"]
-
-
-__all__ = ["FLAG_PROMPTS", "LEVEL_PROMPTS", "NOUN", "FakeClip", "class_vec", "text_vec"]

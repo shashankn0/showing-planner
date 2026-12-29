@@ -1,9 +1,4 @@
-"""Read an arbitrary delimited text file or Excel sheet into (headers, rows) of strings.
-
-Tolerates: UTF-8/UTF-16/Windows-1252 encodings, comma/tab/semicolon/pipe delimiters, preamble
-lines above the header (report titles, "Exported by..."), trailing summary rows, duplicate or
-blank headers, files with no header row at all, and single-column address lists.
-"""
+"""Read any delimited text file or Excel sheet into (headers, rows) of strings"""
 
 from __future__ import annotations
 
@@ -27,7 +22,7 @@ class Table:
     delimiter: str | None = None
     encoding: str | None = None
     header_row_index: int = 0
-    synthetic_headers: bool = False  # the file had no header row
+    synthetic_headers: bool = False  # The file had no header row
     notes: list[str] = field(default_factory=list)
 
 
@@ -53,7 +48,7 @@ def sniff_delimiter(text: str) -> str | None:
     best, best_score = None, 0.0
     for d in _DELIMITERS:
         counts = [len(next(csv.reader([ln], delimiter=d))) for ln in lines]
-        multi = Counter(c for c in counts if c >= 2)  # preamble/footer lines have 1 field
+        multi = Counter(c for c in counts if c >= 2)  # Preamble/footer lines have 1 field
         if not multi:
             continue
         modal, freq = multi.most_common(1)[0]
@@ -64,7 +59,7 @@ def sniff_delimiter(text: str) -> str | None:
 
 
 def _looks_like_header(cells: list[str]) -> bool:
-    """A header row is mostly short, non-numeric labels with no street-address patterns."""
+    """A header row is mostly short, non-numeric labels with no street-address patterns"""
     filled = [c.strip() for c in cells if c.strip()]
     if not filled:
         return False
@@ -92,7 +87,7 @@ def _dedupe_headers(headers: list[str]) -> list[str]:
     return out
 
 
-def table_from_rows(raw_rows: list[list[str]], **meta) -> Table:  # noqa: ANN003
+def table_from_rows(raw_rows: list[list[str]], **meta) -> Table:
     rows = [[str(c).strip() for c in r] for r in raw_rows if any(str(c).strip() for c in r)]
     if not rows:
         return Table([], [], **meta)
@@ -119,7 +114,7 @@ def table_from_rows(raw_rows: list[list[str]], **meta) -> Table:  # noqa: ANN003
     dropped = 0
     for r in data:
         r = (r + [""] * modal_width)[:modal_width]
-        # footer/summary rows such as "24 listings exported"
+        # Footer/summary rows such as "24 listings exported"
         if modal_width > 3 and sum(1 for c in r if c.strip()) < 2:
             dropped += 1
             continue
@@ -132,22 +127,21 @@ def table_from_rows(raw_rows: list[list[str]], **meta) -> Table:  # noqa: ANN003
 
 
 _ADDRESS_START = re.compile(r"^\s*\d+[A-Za-z]?\s+\S")
-_NO_DELIMITER = "\x1f"  # never present in text; makes csv.reader keep each line as one cell
+_NO_DELIMITER = "\x1f"  # Never present in text, so csv.reader keeps each line as one cell
 
 
 def looks_like_address_list(text: str) -> bool:
-    """One full address per line (optionally under a header), e.g. a pasted list.
+    """One full address per line (optionally under a header), e.g. a pasted list
 
-    Such lines contain commas ("123 Main St, Atlanta, GA 30301") that must not be treated as
-    column separators. Lines with prices or coordinates are real tables, not address lists.
+    Their commas must not split columns. Lines with prices or coordinates are real tables
     """
     lines = [ln.strip().strip('"') for ln in text.splitlines() if ln.strip()]
     if not lines:
         return False
     if not _ADDRESS_START.match(lines[0]):
         if re.search(r"[,\t;|]", lines[0]):
-            return False  # a multi-column header means this is a real table
-        lines = lines[1:]  # allow one header line such as "Address"
+            return False  # A multi-column header means this is a real table
+        lines = lines[1:]  # Allow one header line such as "Address"
     if not lines:
         return False
     ok = 0
@@ -156,7 +150,7 @@ def looks_like_address_list(text: str) -> bool:
             continue
         tail = ln.rsplit(",", 1)[-1].strip() if "," in ln else ""
         if re.fullmatch(r"\d{1,4}", tail):
-            continue  # "...,3": a bed count or similar, not part of an address
+            continue  # "...,3" is a bed count or similar, not part of an address
         if _ADDRESS_START.match(ln) and parse_full_address(ln).has_street:
             ok += 1
     return ok / len(lines[:60]) >= 0.8
@@ -177,7 +171,7 @@ def read_text_table(text: str, encoding: str | None = None) -> Table:
 
 
 def read_excel_table(source: Path | bytes) -> Table:
-    import openpyxl  # lazy: only needed for .xlsx
+    import openpyxl  # Lazy: only needed for .xlsx
 
     stream = io.BytesIO(source) if isinstance(source, bytes) else source
     wb = openpyxl.load_workbook(stream, read_only=True, data_only=True)
@@ -190,7 +184,7 @@ def read_excel_table(source: Path | bytes) -> Table:
 
 
 def read_table(path_or_bytes: Path | str | bytes, filename: str | None = None) -> Table:
-    """Entry point. `filename` is needed (for its extension) when passing raw bytes."""
+    """Entry point. `filename` is needed (for its extension) when passing raw bytes"""
     if isinstance(path_or_bytes, (str, Path)):
         path = Path(path_or_bytes)
         name, data = path.name, path.read_bytes()

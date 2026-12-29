@@ -64,9 +64,9 @@ def test_scan_groups_folders_and_loose_files(tmp_path):
 def test_matching_by_mls_number_address_and_unit(tmp_path, listings):
     root = tmp_path / "in"
     make_img(root / "SYN7000101 - some notes" / "1.jpg")  # MLS number inside a longer name
-    make_img(root / "518 Fakeland Dr" / "1.jpg")  # address folder (listing has no MLS#)
-    make_img(root / "22_Sample_Court_NW_unit_5A" / "1.jpg")  # unit disambiguates
-    make_img(root / "99 Unknown Rd" / "1.jpg")  # nothing to match
+    make_img(root / "518 Fakeland Dr" / "1.jpg")  # Address folder (listing has no MLS#)
+    make_img(root / "22_Sample_Court_NW_unit_5A" / "1.jpg")  # Unit disambiguates
+    make_img(root / "99 Unknown Rd" / "1.jpg")  # Nothing to match
     report = match_groups(scan_photo_folder(root), listings)
     by_key = {m.group.key: m for m in report.matches}
     ids = {lst.source_listing_id or lst.street: lst.id for lst in listings}
@@ -89,7 +89,7 @@ def test_ingest_copies_dedupes_and_flags_unreadable(tmp_path, settings, listings
     src = tmp_path / "in"
     make_img(src / "a.jpg", (10, 10, 200))
     make_img(src / "b.jpg", (10, 200, 10))
-    make_img(src / "b_copy.jpg", (10, 200, 10))  # identical pixels -> same bytes? re-save below
+    make_img(src / "b_copy.jpg", (10, 200, 10))
     (src / "b_copy.jpg").write_bytes((src / "b.jpg").read_bytes())
     (src / "broken.jpg").write_bytes(b"not really a jpeg")
     files = sorted(src.iterdir())
@@ -124,7 +124,7 @@ def test_photos_only_mode_creates_listings_from_address_folders(tmp_path):
     streets = sorted(r.street for r in made)
     assert "1001 Synthetic Way" in streets
     assert any(r.city == "Testville" and r.postal_code == "30301" for r in made)
-    assert [g.key for g in leftover] == ["IMG"]  # camera-named loose files stay unassigned
+    assert [g.key for g in leftover] == ["IMG"]  # Camera-named loose files stay unassigned
 
 
 def test_zip_extraction_blocks_path_traversal(tmp_path):

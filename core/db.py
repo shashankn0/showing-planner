@@ -1,4 +1,4 @@
-"""Engine, sessions, and migrations for the local SQLite database."""
+"""Engine, sessions, and migrations for the local SQLite database"""
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ def make_engine(url: str) -> Engine:
     engine = create_engine(url, future=True)
 
     @event.listens_for(engine, "connect")
-    def _pragmas(dbapi_conn, _record):  # noqa: ANN001
+    def _pragmas(dbapi_conn, _record):
         cur = dbapi_conn.cursor()
         cur.execute("PRAGMA foreign_keys=ON")
         cur.execute("PRAGMA journal_mode=WAL")
@@ -35,7 +35,7 @@ def make_engine(url: str) -> Engine:
 
 
 def init_db(settings: Settings | None = None) -> Engine:
-    """Create data dirs and bring the schema up to date. Safe to call repeatedly."""
+    """Create data dirs and bring the schema up to date. Safe to call repeatedly"""
     settings = settings or get_settings()
     settings.ensure_dirs()
     cfg = Config()
@@ -60,14 +60,14 @@ def session_scope(settings: Settings | None = None) -> Iterator[Session]:
 
 
 def dispose_engines() -> None:
-    """Close pooled connections (needed on Windows before deleting a database file)."""
+    """Close pooled connections (needed on Windows before deleting a database file)"""
     for engine in _engines.values():
         engine.dispose()
     _engines.clear()
 
 
 def dispose_engine(url: str) -> None:
-    """Close and forget the engine for one database (e.g. a deleted visitor workspace)."""
+    """Close and forget the engine for one database (e.g. a deleted visitor workspace)"""
     engine = _engines.pop(url, None)
     if engine is not None:
         engine.dispose()

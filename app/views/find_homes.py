@@ -1,4 +1,4 @@
-"""Find Homes: describe what the client wants, get a tier list with the reasons."""
+"""Find Homes: describe what the client wants, get a tier list with reasons"""
 
 from __future__ import annotations
 
@@ -34,9 +34,8 @@ def render() -> None:
     st.title("Find Homes")
     disclaimer()
     st.caption(
-        "Enter what the client is looking for. Listings you've loaded are ranked into tiers using "
-        "only the listing facts and the criteria below, and every card shows why. Tiers do not "
-        "use neighborhood demographics."
+        "Loaded listings are ranked into tiers using only listing facts and the criteria below, "
+        "and every card shows why. Tiers do not use neighborhood demographics."
     )
     pool = services.candidates_from_db(settings)
     if not pool:
@@ -78,28 +77,25 @@ def render() -> None:
         _show(settings, *shown)
 
 
-# ------------------------------------------------------------------ form
-
-
-def _starting_prefs(settings) -> tuple[Preferences, str]:  # noqa: ANN001
+def _starting_prefs(settings) -> tuple[Preferences, str]:
     clients = services.list_clients(settings)
-    options: list[int | None] = [None, *[cid for cid, _ in clients]]
     names = dict(clients)
+    options: list[int | None] = [None, *names]
     chosen = st.selectbox(
         "Start from a saved client",
         options,
         format_func=lambda i: "New search" if i is None else names[i],
     )
     prefs = services.load_client_prefs(settings, chosen) if chosen else None
-    # widget keys include the client so switching clients reloads the form's defaults
+    # Widget keys include the client so switching clients reloads the form's defaults
     return prefs or Preferences(), f"c{chosen or 0}_"
 
 
-def _num(col, label: str, value, key: str, **kw):  # noqa: ANN001, ANN202
+def _num(col, label: str, value, key: str, **kw):
     return col.number_input(label, value=value, key=key, **kw)
 
 
-def _form(p0: Preferences, kp: str, type_options: list[str]):  # noqa: ANN202
+def _form(p0: Preferences, kp: str, type_options: list[str]):
     with st.form("criteria"):
         st.subheader("Budget")
         c1, c2, c3 = st.columns(3)
@@ -175,7 +171,7 @@ def _form(p0: Preferences, kp: str, type_options: list[str]):  # noqa: ANN202
 
         st.subheader("Places they'll drive to")
         st.caption(
-            "Optional. Work, family, anywhere the client names. Drive times are straight-line estimates for now."
+            "Optional: work, family, anywhere the client names. Drive times are straight-line estimates."
         )
         places = []
         for i in range(N_PLACES):
@@ -244,10 +240,7 @@ def _form(p0: Preferences, kp: str, type_options: list[str]):  # noqa: ANN202
     return submitted, (prefs, places, save_name)
 
 
-# ------------------------------------------------------------------ results
-
-
-def _show(settings, result: RankingResult, prefs: Preferences) -> None:  # noqa: ANN001
+def _show(settings, result: RankingResult, prefs: Preferences) -> None:
     st.divider()
     ranked, excluded = result.ranked, result.excluded
     if not ranked:
@@ -260,8 +253,8 @@ def _show(settings, result: RankingResult, prefs: Preferences) -> None:  # noqa:
     by_tier = result.by_tier()
     if prefs.condition_mode != "neutral" and not any(r.candidate.condition for r in ranked):
         st.info(
-            "Photo-based condition isn't scored yet for these listings, so it isn't part of the "
-            "tiers. It will be added automatically once photos are scored."
+            "These listings have no photo scores yet, so condition isn't part of the tiers. "
+            "Score their photos, then rebuild the list."
         )
     if ranked:
         cols = st.columns(len(by_tier))
@@ -288,7 +281,7 @@ def _show(settings, result: RankingResult, prefs: Preferences) -> None:  # noqa:
                 st.markdown(md(f"**{r.candidate.address}**: " + "; ".join(r.excluded_reasons)))
 
 
-def _card(settings, r: Ranked, photo, saved: bool) -> None:  # noqa: ANN001
+def _card(settings, r: Ranked, photo, saved: bool) -> None:
     c = r.candidate
     with st.container(border=True):
         left, mid, right = st.columns([1, 3, 4])
@@ -322,11 +315,11 @@ def _card(settings, r: Ranked, photo, saved: bool) -> None:  # noqa: ANN001
             )
         with right:
             for s in r.strengths:
-                st.markdown(md(f"✅ {s}"))
+                st.markdown(md(f":material/check: {s}"))
             for w in r.watchouts:
-                st.markdown(md(f"⚠️ {w}"))
+                st.markdown(md(f":material/warning: {w}"))
             for u in r.unknowns:
-                st.caption(md(f"ℹ️ {u}"))
+                st.caption(md(f":material/info: {u}"))
         with st.expander("Score breakdown"):
             st.dataframe(
                 [

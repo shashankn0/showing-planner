@@ -1,15 +1,27 @@
-# Runtime (pinned to versions this project was developed and tested with).
-# Phase 2 adds torch + open_clip_torch (installed separately: CUDA vs CPU wheel).
-# Phase 3 adds ortools.
+# Everything the app, photo scoring and tests need (pinned to the versions tested with)
+# Python 3.12
+
+# App
 streamlit==1.65.0
 pandas==3.0.6
 SQLAlchemy==2.1.4
 alembic==1.20.0
 PyYAML==6.0.3
 requests==2.34.2
+ortools==9.15.6755
 python-dotenv==1.2.4
 pillow==12.3.0
 openpyxl==3.1.5
-# Optional Google sign-in (st.login). Only used when an [auth] section is in the secrets.
+# Optional Google sign-in (st.login), used only with an [auth] section in the secrets
 Authlib==1.9.1
 httpx==0.28.1
+
+# Photo scoring (about 1 GB; the model itself downloads on first use)
+torch==2.14.1
+open_clip_torch==3.3.0
+timm==1.0.30
+scikit-learn==1.9.1
+
+# Tests and lint
+pytest==9.1.1
+ruff==0.16.10

@@ -1,4 +1,4 @@
-"""Settings: defaults, key status, saved layouts, and data-handling notes."""
+"""Settings: defaults, key status, saved layouts, and data-handling notes"""
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ def _size_mb(path: Path) -> float:
     return sum(f.stat().st_size for f in path.rglob("*") if f.is_file()) / 1e6
 
 
-def _photo_scoring_section(settings) -> None:  # noqa: ANN001
+def _photo_scoring_section(settings) -> None:
     from app import vision_services as vs
     from vision.config import ROOM_LABELS, ROOMS, VisionConfig, load_room_weights, save_room_weights
     from vision.embedders import deps_available
@@ -42,7 +42,7 @@ def _photo_scoring_section(settings) -> None:  # noqa: ANN001
                 "Item": "Photo model software",
                 "Status": "Installed"
                 if ready
-                else "Not installed (pip install -r requirements-vision.txt)",
+                else "Not installed (pip install -r requirements.txt)",
             },
             {"Item": "Photo model", "Status": cfg.backbone},
             {"Item": "In use", "Status": active or "Zero-shot baseline (no trained model yet)"},
@@ -71,11 +71,9 @@ def _photo_scoring_section(settings) -> None:  # noqa: ANN001
     }
     if st.button("Save room weights and recalculate scores"):
         save_room_weights(settings.data_dir, new)
-        done = 0
-        for v in {active, *[m["version"] for m in vs.model_versions(settings)]} - {None}:
-            done += refresh_rollups(settings, v)
-        for row in _zero_shot_versions(settings):
-            done += refresh_rollups(settings, row)
+        trained = [m["version"] for m in vs.model_versions(settings)]
+        versions = {active, *trained, *_scored_versions(settings)} - {None}
+        done = sum(refresh_rollups(settings, v) for v in versions)
         st.success(f"Saved. Recalculated {done} listing score(s).")
 
 
@@ -90,13 +88,13 @@ def _sign_in_section() -> None:
         return
     st.caption(
         "Off. Visitors aren't asked to sign in. To require a Google sign-in, create an OAuth "
-        "client (steps in docs/WEBSITE.md), then add this to `.streamlit/secrets.toml` or your "
+        "client ID in Google Cloud, then add this to `.streamlit/secrets.toml` or your "
         "host's Secrets and restart."
     )
     st.code(AUTH_EXAMPLE.read_text(encoding="utf-8"), language="toml")
 
 
-def _zero_shot_versions(settings) -> list[str]:  # noqa: ANN001
+def _scored_versions(settings) -> list[str]:
     from sqlalchemy import select
 
     from core.db import session_scope

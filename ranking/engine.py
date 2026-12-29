@@ -1,16 +1,6 @@
-"""Turn a client's stated preferences + a pool of listings into a transparent tier list.
+"""Turn a client's stated preferences and listings into a transparent tier list
 
-How it works
-  1. Hard requirements (budget cap, minimum beds/baths/size, property type, status, commute
-     limit) remove listings, and each removal says why.
-  2. Each remaining listing gets 0..1 sub-scores on the criteria the client cares about. A
-     sub-score is computed only from facts about the property and the client's own stated needs.
-  3. Sub-scores are combined with the client's importance weights into 0..100. Criteria with no
-     data are dropped and the rest re-weighted; `coverage` says how much of the weight had data.
-  4. Score -> tier (S/A/B/C/D) using fixed cutoffs. Too little data -> "?" instead of a guess.
-
-Nothing here reads or infers neighborhood demographics, and all explanation text is generated
-from numbers and the client's own criteria.
+Never reads or infers neighborhood demographics
 """
 
 from __future__ import annotations
@@ -30,7 +20,7 @@ TravelFn = Callable[[float, float, float, float], float]
 
 @dataclass
 class Candidate:
-    """A listing reduced to the facts the ranking may use."""
+    """A listing reduced to the facts the ranking may use"""
 
     id: int
     address: str
@@ -47,9 +37,9 @@ class Candidate:
     list_date: date | None = None
     condition: float | None = None  # 1..5 from photo scoring, when available
     condition_photos: int = 0
-    worst_room: str | None = None  # weakest room type among the photos
+    worst_room: str | None = None  # Weakest room type among the photos
     worst_room_score: float | None = None
-    limited_photo_coverage: bool = False  # e.g. no kitchen/bath/exterior photo
+    limited_photo_coverage: bool = False  # E.g. no kitchen/bath/exterior photo
     mls: str | None = None
     is_synthetic: bool = False
 
@@ -89,15 +79,12 @@ class RankingResult:
 
 
 def _n(n: float, word: str) -> str:
-    """'1 bedroom', '2 bedrooms', '2.5 bathrooms'."""
+    """'1 bedroom', '2 bedrooms', '2.5 bathrooms'"""
     return f"{n:g} {word}" if n == 1 else f"{n:g} {word}s"
 
 
 def _clamp(x: float, lo: float = 0.0, hi: float = 1.0) -> float:
     return max(lo, min(hi, x))
-
-
-# ------------------------------------------------------------------ hard requirements
 
 
 def _exclusions(
@@ -106,7 +93,7 @@ def _exclusions(
     reasons: list[str] = []
     unknowns: list[str] = []
 
-    def need(value, label: str):  # noqa: ANN001, ANN202
+    def need(value, label: str):
         if value is None:
             unknowns.append(f"{label} not listed")
             return False
@@ -142,9 +129,6 @@ def _exclusions(
         if d.max_minutes is not None and m is not None and m > d.max_minutes:
             reasons.append(f"≈{m:.0f} min to {d.name}; limit is {d.max_minutes:.0f}")
     return reasons, unknowns
-
-
-# ------------------------------------------------------------------ criteria
 
 
 def _price_fit(c: Candidate, p: Preferences) -> tuple[float | None, str]:
@@ -210,7 +194,7 @@ def _condition(c: Candidate, p: Preferences) -> tuple[float | None, str]:
     if c.condition is None or p.condition_mode == "neutral":
         return None, ""
     good = _clamp((c.condition - 1) / 4)
-    # renovation_ok: a project is welcome, but severe damage is still a risk
+    # A project is welcome under renovation_ok, but severe damage is still a risk
     score = good if p.condition_mode == "move_in_ready" else 0.3 + 0.7 * (1 - good)
     detail = f"{c.condition:.1f}/5 from {c.condition_photos} photo(s)"
     if c.worst_room and c.worst_room_score is not None and c.worst_room_score <= c.condition - 0.4:
@@ -258,9 +242,6 @@ def _value(c: Candidate, stats: dict[str, tuple[float, int]]) -> tuple[float | N
     return _clamp(
         (1.4 - ppsf / med) / 0.6
     ), f"${ppsf:,.0f}/sq ft vs. ${med:,.0f} median of {n} homes"
-
-
-# ------------------------------------------------------------------ main entry
 
 
 def rank(

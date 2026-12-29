@@ -1,11 +1,8 @@
-"""Real-browser check: a live Streamlit server driven by headless Chromium.
+"""Real-browser check: a live Streamlit server driven by headless Chromium
 
 Opt-in because it needs Playwright and a browser download:
     pip install playwright && python -m playwright install chromium
     E2E=1 pytest tests/e2e -q            (screenshots land in <tmp>/shots and are printed)
-
-It proves what the in-process tests can't: that the keyboard shortcuts really work in a browser
-and that every page renders without an error box.
 """
 
 import os
@@ -107,7 +104,7 @@ def page(app):
     with sync_api.sync_playwright() as p:
         try:
             browser = p.chromium.launch()
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             pytest.skip(f"Chromium isn't installed: {exc}")
         ctx = browser.new_context(viewport={"width": 1400, "height": 1000})
         pg = ctx.new_page()
@@ -143,7 +140,7 @@ def open_labeling(app, page):
     page.goto(app["url"] + "/labeling")
     page.get_by_text("Condition", exact=False).first.wait_for(timeout=30000)
     page.get_by_role("button", name="3 [3]").wait_for(timeout=30000)
-    page.wait_for_timeout(800)  # let the keyboard script attach
+    page.wait_for_timeout(800)  # Let the keyboard script attach
 
 
 def test_labeling_keyboard_shortcuts_work_in_a_real_browser(app, page):
@@ -151,40 +148,40 @@ def test_labeling_keyboard_shortcuts_work_in_a_real_browser(app, page):
     shot(app, page, "labeling_start")
     assert labels(app) == []
 
-    page.keyboard.press("3")  # rate 3
+    page.keyboard.press("3")  # Rate 3
     assert wait_for(lambda: len(labels(app)) == 1), "pressing 3 did not save a label"
     assert labels(app)[0][0] == 3
 
     page.wait_for_timeout(1000)
-    page.keyboard.press("b")  # room: bathroom
+    page.keyboard.press("b")  # Room: bathroom
     page.wait_for_timeout(800)
-    page.keyboard.press("w")  # flag: water stain
+    page.keyboard.press("w")  # Flag: water stain
     page.wait_for_timeout(500)
-    page.keyboard.press("c")  # flag: clutter
+    page.keyboard.press("c")  # Flag: clutter
     page.wait_for_timeout(500)
     shot(app, page, "labeling_before_save")
-    page.keyboard.press("2")  # rate 2 -> saves with room + flags
+    page.keyboard.press("2")  # Rate 2 -> saves with room + flags
     assert wait_for(lambda: len(labels(app)) == 2), "pressing 2 did not save a label"
     cond, room, flags, unsure = labels(app)[1]
     assert (cond, room, unsure) == (2, "bath", False)
     assert set(flags) == {"water_stain", "clutter"}
 
     page.wait_for_timeout(1000)
-    page.keyboard.press("n")  # unsure
+    page.keyboard.press("n")  # Unsure
     assert wait_for(lambda: len(labels(app)) == 3)
     assert labels(app)[2][3] is True and labels(app)[2][0] is None
 
     page.wait_for_timeout(1000)
-    page.keyboard.press("u")  # undo the unsure label
+    page.keyboard.press("u")  # Undo the unsure label
     assert wait_for(lambda: len(labels(app)) == 2), "undo did not remove the last label"
 
     page.wait_for_timeout(1000)
-    page.keyboard.press("s")  # skip saves nothing
+    page.keyboard.press("s")  # Skip saves nothing
     page.wait_for_timeout(1500)
     assert len(labels(app)) == 2
 
     page.wait_for_timeout(1000)
-    page.keyboard.press("x")  # exclude photo
+    page.keyboard.press("x")  # Exclude photo
     assert wait_for(lambda: _excluded_count(app) == 1), "exclude did not mark a photo"
     shot(app, page, "labeling_after")
 
@@ -200,7 +197,7 @@ def test_typing_in_a_text_box_does_not_trigger_shortcuts(app, page):
     box.wait_for(timeout=30000)
     before = len(labels(app))
     box.click()
-    box.type("12345 skunk")  # contains digits and shortcut letters
+    box.type("12345 skunk")  # Contains digits and shortcut letters
     page.wait_for_timeout(800)
     assert len(labels(app)) == before
 
@@ -213,7 +210,7 @@ def test_every_page_renders_in_a_browser_without_an_error_box(app, page, path):
     page.locator("h1").first.wait_for(timeout=30000)
     page.wait_for_timeout(1500)
     assert page.locator('[data-testid="stException"]').count() == 0
-    # Streamlit shows a modal "Page not found" if a route is wrong (it still renders the home page behind it)
+    # A wrong route shows a "Page not found" modal over the home page
     assert page.locator('[data-testid="stDialog"]').count() == 0, page.locator(
         '[data-testid="stDialog"]'
     ).first.inner_text()
@@ -231,7 +228,7 @@ def test_find_homes_builds_a_tier_list_in_a_browser(app, page):
     page.get_by_role("button", name="Build tier list").click()
     page.get_by_text("Tier ", exact=False).first.wait_for(timeout=30000)
     assert page.locator('[data-testid="stException"]').count() == 0
-    # wait for Streamlit to finish rerunning, so we don't inspect a half-updated page
+    # Wait for Streamlit to finish rerunning, so we don't inspect a half-updated page
     page.wait_for_function(
         "() => !document.querySelector('[data-testid=\"stStatusWidget\"]')", timeout=30000
     )

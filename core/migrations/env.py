@@ -30,7 +30,7 @@ def run_migrations_online() -> None:
             with context.begin_transaction():
                 context.run_migrations()
     finally:
-        engine.dispose()  # otherwise the pooled connection keeps app.db open (blocks deletes on Windows)
+        engine.dispose()  # Otherwise the pooled connection keeps app.db open (blocks deletes on Windows)
 
 
 if context.is_offline_mode():

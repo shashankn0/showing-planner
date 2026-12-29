@@ -1,8 +1,8 @@
-"""Geocoding with a persistent cache.
+"""Geocoding with a persistent cache
 
-Order of preference: coordinates already in the import file -> Census Geocoder (free, no key,
-batch) -> Nominatim (fallback, throttled, only with an identifying User-Agent) -> manual pin.
-Every provider answer, including "no match", is cached so addresses are never asked twice.
+Order: coordinates in the import file -> Census Geocoder (free, batch) -> Nominatim (throttled,
+needs an identifying User-Agent) -> manual pin
+Every answer, including "no match", is cached so no address is asked twice
 """
 
 from __future__ import annotations
@@ -25,14 +25,14 @@ from sources.addresses import clean, is_plausible_street, normalize_street, pars
 CENSUS_BATCH_URL = "https://geocoding.geo.census.gov/geocoder/locations/addressbatch"
 CENSUS_BENCHMARK = "Public_AR_Current"
 NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
-CENSUS_CHUNK = 1000  # the service allows 10,000; smaller chunks fail more gracefully
-NOMINATIM_MIN_INTERVAL = 1.1  # policy: at most 1 request per second
+CENSUS_CHUNK = 1000  # Service allows 10,000: smaller chunks fail more gracefully
+NOMINATIM_MIN_INTERVAL = 1.1  # Nominatim policy: at most 1 request per second
 US_LAT, US_LON = (15.0, 72.0), (-180.0, -60.0)
 
 
 class Http(Protocol):
-    def get(self, url: str, **kw): ...  # noqa: ANN003, ANN201
-    def post(self, url: str, **kw): ...  # noqa: ANN003, ANN201
+    def get(self, url: str, **kw): ...
+    def post(self, url: str, **kw): ...
 
 
 @dataclass
@@ -73,8 +73,6 @@ class Geocoder:
         ua = self.settings.nominatim_user_agent
         return bool(ua) and ua != DEFAULT_NOMINATIM_UA
 
-    # ------------------------------------------------------------------ public
-
     def geocode_listings(
         self, session: Session, listings: Iterable[Listing], force: bool = False
     ) -> GeocodeReport:
@@ -92,7 +90,6 @@ class Geocoder:
             else:
                 todo.append(lst)
 
-        # 1. cache, then Census batch for the rest
         pending: list[Listing] = []
         for lst in todo:
             hit = self._cached(session, "census", lst)
@@ -102,13 +99,12 @@ class Geocoder:
                 self._apply(lst, hit, "census", report, cached=True)
         misses = self._census_batch(session, pending, report) if pending else []
 
-        # 2. Nominatim fallback for Census misses
         if misses:
             self._nominatim_fallback(session, misses, report)
         return report
 
     def geocode_text(self, session: Session, text: str) -> tuple[float, float] | None:
-        """Look up one free-text address (e.g. a client's workplace). Cached like any other."""
+        """Look up one free-text address (e.g. a client's workplace). Cached like any other"""
         parsed = parse_full_address(
             text, self.settings.prefs.default_city, self.settings.prefs.default_state
         )
@@ -121,7 +117,7 @@ class Geocoder:
             postal_code=parsed.postal_code,
             address_full=clean(text),
             geocode_status="none",
-        )  # transient: never added to the session
+        )  # Transient: never added to the session
         self.geocode_listings(session, [tmp], force=True)
         if tmp.latitude is None or tmp.longitude is None:
             return None
@@ -133,8 +129,6 @@ class Geocoder:
             raise ValueError("Latitude must be -90..90 and longitude -180..180.")
         listing.latitude, listing.longitude = lat, lon
         listing.geocode_status, listing.geocode_source = "manual", "user"
-
-    # ------------------------------------------------------------------ cache
 
     @staticmethod
     def _key(lst: Listing) -> str:
@@ -177,12 +171,10 @@ class Geocoder:
             return True
         return False
 
-    # ------------------------------------------------------------------ census
-
     def _census_batch(
         self, session: Session, listings: list[Listing], report: GeocodeReport
     ) -> list[Listing]:
-        """Return the listings Census could not match (or that need a retry)."""
+        """Return the listings Census could not match (or that need a retry)"""
         unmatched: list[Listing] = []
         for start in range(0, len(listings), CENSUS_CHUNK):
             chunk = listings[start : start + CENSUS_CHUNK]
@@ -203,7 +195,7 @@ class Geocoder:
                     "Couldn't reach the Census geocoder (offline, or the service is busy). "
                     f"Nothing was changed; try again later. ({type(exc).__name__})"
                 )
-                return unmatched  # leave the rest untouched so a retry picks them up
+                return unmatched  # Leave the rest untouched so a retry picks them up
             answered: set[int] = set()
             for row in csv.reader(io.StringIO(resp.text)):
                 if len(row) < 3 or not row[0].strip().isdigit():
@@ -230,10 +222,8 @@ class Geocoder:
                     unmatched.append(lst)
             for idx, lst in enumerate(chunk):
                 if idx not in answered:
-                    unmatched.append(lst)  # dropped from the response: retry via fallback
+                    unmatched.append(lst)  # Dropped from the response: retry via fallback
         return unmatched
-
-    # ------------------------------------------------------------------ nominatim
 
     def _nominatim_fallback(
         self, session: Session, listings: list[Listing], report: GeocodeReport

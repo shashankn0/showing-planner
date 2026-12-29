@@ -1,4 +1,4 @@
-import json
+import csv
 
 import pytest
 import requests
@@ -25,7 +25,7 @@ class FakeResp:
 
 
 class FakeHttp:
-    """Stands in for requests.Session. Census answers by address text; Nominatim by street."""
+    """Stands in for requests.Session. Census answers by address text, Nominatim by street"""
 
     def __init__(self, census=None, nominatim=None, fail=False):
         self.census, self.nominatim, self.fail = census or {}, nominatim or {}, fail
@@ -38,7 +38,7 @@ class FakeHttp:
         body = kw["files"]["addressFile"][1]
         lines = []
         for line in body.strip().splitlines():
-            idx, street, *_ = next(__import__("csv").reader([line]))
+            idx, street, *_ = next(csv.reader([line]))
             hit = self.census.get(street)
             if hit:
                 lines.append(
@@ -83,8 +83,8 @@ def test_census_batch_matches_and_caches(settings):
     report, got = run(settings, Geocoder(settings, http))
     assert report.ok == 2 and report.failed == 0
     assert got["1 A St"] == ("ok", "census", 33.1)
-    assert len(http.posts) == 1  # one batch call, not one per address
-    # second run: nothing left to do -> no network
+    assert len(http.posts) == 1  # One batch call, not one per address
+    # Second run: nothing left to do -> no network
     report2, _ = run(settings, Geocoder(settings, http))
     assert report2.skipped == 2 and len(http.posts) == 1
 
@@ -106,8 +106,7 @@ def test_nominatim_fallback_for_census_misses(settings):
     assert got["9 New Build Ln"] == ("ok", "nominatim", 33.9)
     assert len(http.gets) == 1
     assert http.gets[0]["headers"]["User-Agent"].startswith("tests/1.0")
-    # no-match results are cached too, so the same miss is not asked again
-    add(settings)  # no-op
+    # No-match results are cached too, so the same miss is not asked again
     http2 = FakeHttp()
     run(settings, Geocoder(settings, http2), force=True)
     assert not http2.posts and not http2.gets
@@ -169,4 +168,3 @@ def test_coordinates_outside_the_us_are_rejected(settings):
     http = FakeHttp(census={"1 A St": (51.5, 0.1)})  # London: lon is not in the US range
     _, got = run(settings, Geocoder(settings, http, sleep=lambda _: None))
     assert got["1 A St"][0] == "failed"
-    json.dumps(got)  # sanity: results are plain data

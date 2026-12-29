@@ -1,11 +1,8 @@
-# Header synonyms used by the CSV/Excel importer to recognise columns in ANY export
-# (MLS exports, portal downloads, hand-made spreadsheets).
-#
-# Edit freely: add whatever your export calls a field and re-run the import.
-# Matching is case-insensitive and ignores punctuation, so "MLS #", "mls_number" and
-# "MLSNumber" are the same. "aliases" are trusted; "weak_aliases" need the values to look right.
-# Each field is also checked against what the values look like (zip codes, prices, states...),
-# so a wrong guess on a header is usually caught.
+# Header synonyms the CSV/Excel importer uses to recognise columns in ANY export
+# Edit freely: add whatever your export calls a field and re-run the import
+# Matching ignores case and punctuation, so "MLS #", "mls_number" and "MLSNumber" are the same
+# "aliases" are trusted, "weak_aliases" need the values to look right
+# Values are checked too (zip codes, prices, states...), so a wrong header guess is usually caught
 
 source_listing_id:
   aliases: [mls, mls number, mls no, mls id, mls num, ml number, ml num, ml, listing id,

@@ -1,4 +1,4 @@
-"""The importer must work on layouts it has never seen. These tests use several export styles."""
+"""The importer must work on unseen layouts, so these tests use several export styles"""
 
 from pathlib import Path
 
@@ -27,9 +27,6 @@ def listings(name: str, **kw):
     return a, list(src.fetch()), src
 
 
-# ------------------------------------------------------------------ layouts
-
-
 def test_mls_style_layout_is_detected():
     a, rows, src = listings("synthetic_mls_style.csv")
     m = a.mapping
@@ -46,7 +43,7 @@ def test_mls_style_layout_is_detected():
     assert m["year_built"] == "Year Built"
     assert m["status"] == "Status"
     assert m["showing_requirements"] == "Showing Instructions"
-    # agent / office / photo columns must not be mistaken for listing fields
+    # Agent / office / photo columns must not be mistaken for listing fields
     assert not {"List Agent Name", "List Office", "Photo URL"} & set(m.values())
     assert any("photo URLs" in w for w in a.warnings)
     assert len(rows) == 6 and not src.skipped
@@ -107,7 +104,7 @@ def test_portal_style_layout_and_combined_baths():
     assert m["lot_sqft"] == "LOT SIZE"
     assert m["state"] == "STATE OR PROVINCE" and m["postal_code"] == "ZIP OR POSTAL CODE"
     assert m["latitude"] == "LATITUDE"
-    # derived columns must not be taken for price or area
+    # Derived columns must not be taken for price or area
     assert "$/SQUARE FEET" not in m.values()
     assert "DAYS ON MARKET" not in m.values()
     assert rows[0].baths_total == 2.5 and (rows[0].baths_full, rows[0].baths_half) == (2, 1)
@@ -123,11 +120,8 @@ def test_address_only_file_works_with_defaults():
     assert rows[0].postal_code == "30301" and rows[0].city == "Testville"
     assert rows[1].unit == "4B" and rows[1].street == "22 Sample Court NW"
     assert rows[2].state == "GA"  # "Georgia" -> GA
-    assert rows[4].city == "Testville" and rows[4].state == "GA"  # from defaults
+    assert rows[4].city == "Testville" and rows[4].state == "GA"  # From defaults
     assert src.assumed_defaults >= 1
-
-
-# ------------------------------------------------------------------ file oddities
 
 
 def test_semicolon_cp1252_with_preamble_and_footer():
@@ -135,7 +129,7 @@ def test_semicolon_cp1252_with_preamble_and_footer():
         "Listing Report - exported 10/08/2026\n"
         "Prepared for: Test Agent\n"
         "\n"
-        "Adresse;Ort;Staat;PLZ;Preis;Zimmer\n"  # deliberately foreign: must still import via content
+        "Adresse;Ort;Staat;PLZ;Preis;Zimmer\n"  # Deliberately foreign: must still import via content
         "12 Café Straße;Testville;GA;30301;$250,000;3\n"
         "14 Café Straße;Testville;GA;30301;$260,000;4\n"
         "2 listings exported\n"
@@ -213,15 +207,12 @@ def test_unusable_file_reports_not_importable():
 def test_user_override_wins_and_columns_are_not_reused():
     a = analyze_file(FIX / "synthetic_mls_style.csv", overrides={"beds": "Full Baths"})
     assert a.mapping["beds"] == "Full Baths"
-    assert "baths_full" not in a.mapping  # the column moved to the new field
+    assert "baths_full" not in a.mapping  # The column moved to the new field
 
 
 def test_xls_is_rejected_with_actionable_message():
     with pytest.raises(ValueError, match="Save As"):
         read_table(b"junk", "old.xls")
-
-
-# ------------------------------------------------------------------ profiles
 
 
 def test_saved_layout_is_recognized_next_time(tmp_path):
@@ -233,9 +224,6 @@ def test_saved_layout_is_recognized_next_time(tmp_path):
     other = analyze_file(FIX / "synthetic_portal_style.csv", profiles_dir=tmp_path)
     assert other.profile_name is None
     assert find_profile(tmp_path, ["Totally", "Different"]) is None
-
-
-# ------------------------------------------------------------------ manual + addresses
 
 
 def test_manual_entry_parses_pasted_addresses():
@@ -274,9 +262,6 @@ def test_address_keys_match_across_formatting():
     )
 
 
-# ------------------------------------------------------------------ value parsers
-
-
 @pytest.mark.parametrize(
     ("raw", "expected"),
     [("$425,000", 425_000), ("425000.00", 425_000), ("425K", 425_000), ("1.2M", 1_200_000),
@@ -302,9 +287,6 @@ def test_status_and_access_helpers():
     assert classify_access("") == "unknown"
     assert redact_access_codes("Gate code 1234#, call first") == "Gate code ****, call first"
     assert redact_access_codes("lockbox on door") == "lockbox on door"
-
-
-# ------------------------------------------------------------------ unseen layouts (decoys)
 
 
 def _analyze_rows(headers, rows):

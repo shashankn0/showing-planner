@@ -4,7 +4,7 @@ maxUploadSize = 200
 [browser]
 gatherUsageStats = false
 
-# Deep teal on warm neutrals; follows the visitor's light/dark setting.
+# Deep teal on warm neutrals, follows the visitor's light/dark setting
 [theme]
 baseRadius = "0.75rem"
 buttonRadius = "0.6rem"

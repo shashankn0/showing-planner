@@ -1,13 +1,6 @@
-"""Layout-agnostic column detection.
+"""Layout-agnostic column detection from header text and values
 
-Given any table (MLS export, portal download, hand-made spreadsheet), decide which column holds
-which listing field. Evidence is combined from:
-
-  1. the header text (synonyms from `config/column_aliases.yaml`, plus fuzzy matching), and
-  2. the values (does this column *look like* zip codes / prices / US states / lat-lon ...).
-
-Only a street address is required. Everything else is optional and the user can override any
-decision in the UI. Nothing here knows about a particular MLS.
+Only a street address is required and nothing here knows about a particular MLS
 """
 
 from __future__ import annotations
@@ -27,11 +20,9 @@ ALIASES_PATH = Path(__file__).resolve().parent.parent / "config" / "column_alias
 ACCEPT_THRESHOLD = 0.55
 SAMPLE_SIZE = 300
 
-# ------------------------------------------------------------------ header normalization
-
 
 def normalize_header(header: object) -> str:
-    """'ListPrice' / 'List_Price ($)' / 'LIST PRICE' -> 'list price'."""
+    """'ListPrice' / 'List_Price ($)' / 'LIST PRICE' -> 'list price'"""
     s = str(header or "")
     s = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", s)  # camelCase -> camel Case
     s = s.replace("#", " number ").replace("&", " and ").replace("$", " dollars ")
@@ -39,8 +30,7 @@ def normalize_header(header: object) -> str:
     return re.sub(r"\s+", " ", s).strip()
 
 
-# ------------------------------------------------------------------ content validators
-# Each takes a sample of non-empty strings and returns the fraction that look plausible (0..1).
+# Each takes a sample of non-empty strings and returns the fraction that look plausible (0..1)
 
 
 def _frac(values: Sequence[str], pred: Callable[[str], bool]) -> float:
@@ -113,7 +103,7 @@ def _v_year(vs: Sequence[str]) -> float:
 
 
 def _v_address_text(vs: Sequence[str]) -> float:
-    """Looks like a street line: leading house number followed by words."""
+    """Looks like a street line: leading house number followed by words"""
     return _frac(vs, lambda v: bool(re.match(r"^\s*\d+[A-Za-z]?\s+[A-Za-z]{2,}", v)))
 
 
@@ -138,7 +128,7 @@ def _v_city(vs: Sequence[str]) -> float:
 
 
 def _v_id(vs: Sequence[str]) -> float:
-    """MLS-number-like: short alphanumeric tokens (no spaces) that are (almost) all unique."""
+    """MLS-number-like: short alphanumeric tokens (no spaces), (almost) all unique"""
     if len(vs) < 2:
         return 0.5
     shape = _frac(vs, lambda v: bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_\-]{2,19}", v.strip())))
@@ -152,9 +142,6 @@ def _v_date(vs: Sequence[str]) -> float:
     return _frac(vs, lambda v: parse_date(v) is not None)
 
 
-# ------------------------------------------------------------------ field specs
-
-
 @dataclass(frozen=True)
 class FieldSpec:
     name: str
@@ -163,8 +150,8 @@ class FieldSpec:
     weak_aliases: tuple[str, ...] = ()
     reject_tokens: tuple[str, ...] = ()
     validator: Callable[[Sequence[str]], float] | None = None
-    inferable: bool = False  # may be matched from content alone (no header evidence)
-    min_content: float = 0.0  # below this, a header match is distrusted
+    inferable: bool = False  # May be matched from content alone (no header evidence)
+    min_content: float = 0.0  # Below this, a header match is distrusted
 
 
 _COMMON_REJECT = ("agent", "office", "broker", "email", "phone", "fax", "owner", "seller",
@@ -228,20 +215,9 @@ def load_aliases(path: Path = ALIASES_PATH) -> dict[str, dict[str, list[str]]]:
     return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
 
 
-# ------------------------------------------------------------------ detection
-
-
-@dataclass
-class ColumnMatch:
-    field: str
-    column: str
-    confidence: float
-    reason: str
-
-
 @dataclass
 class MappingResult:
-    mapping: dict[str, str] = field(default_factory=dict)  # canonical field -> column name
+    mapping: dict[str, str] = field(default_factory=dict)  # Canonical field -> column name
     confidence: dict[str, float] = field(default_factory=dict)
     reasons: dict[str, str] = field(default_factory=dict)
     unmapped_columns: list[str] = field(default_factory=list)
@@ -251,10 +227,6 @@ class MappingResult:
     def has_address(self) -> bool:
         m = self.mapping
         return "address" in m or ("street_name" in m and "street_number" in m)
-
-    @property
-    def is_importable(self) -> bool:
-        return self.has_address
 
 
 def _name_score(
@@ -282,7 +254,7 @@ def _name_score(
             if not a:
                 continue
             a_tokens = set(a.split())
-            if len(a) >= 4 and a_tokens <= tokens:  # all alias words present in header
+            if len(a) >= 4 and a_tokens <= tokens:  # All alias words present in header
                 score = cap * (0.9 if len(tokens) > len(a_tokens) else 1.0)
                 if score > best:
                     best, why = score, f"header contains '{a}'"
@@ -298,7 +270,7 @@ def detect_mapping(
     rows: Sequence[Sequence[str]],
     aliases: dict[str, dict[str, list[str]]] | None = None,
 ) -> MappingResult:
-    """Infer {canonical field -> column header} from headers and sample values."""
+    """Infer {canonical field -> column header} from headers and sample values"""
     aliases = aliases if aliases is not None else load_aliases()
     n_cols = len(headers)
     sample_rows = rows[: SAMPLE_SIZE * 3]
@@ -324,7 +296,7 @@ def detect_mapping(
                     score = name_score * 0.65 + content * 0.35
                     reason = f"{name_reason}; {content:.0%} of values fit"
                 else:
-                    score = name_score * 0.35  # header says yes, values say no
+                    score = name_score * 0.35  # Header says yes, values say no
                     reason = f"{name_reason}, but only {content:.0%} of values fit"
                 candidates.append((score, spec.name, ci, reason))
             elif spec.inferable and content is not None and content >= max(0.9, spec.min_content):
@@ -349,19 +321,16 @@ def detect_mapping(
 
 
 def _resolve_address_conflicts(result: MappingResult) -> None:
-    """A full 'address' column wins over split street parts unless parts are clearly better."""
+    """Drop a weak 'address' guess next to street parts, or promote a lone street name"""
     m = result.mapping
     if "address" in m and "street_name" in m and "street_number" in m:
+        # A confident one is kept too: the importer prefers the parts, 'address' is the fallback
         if result.confidence.get("address", 0) < 0.8:
-            del m["address"]  # a content-only guess next to explicit street parts is noise
+            del m["address"]  # A content-only guess next to explicit street parts is noise
             result.confidence.pop("address", None)
             result.reasons.pop("address", None)
-            return
-        # Both exist: the split parts usually accompany a redundant display address. Keep both;
-        # the importer prefers explicit parts for the street and uses 'address' as a fallback.
-        return
-    if "address" not in m and "street_name" in m and "street_number" not in m:
-        # A lone 'street name' column is really the street line in many exports.
+    elif "address" not in m and "street_name" in m and "street_number" not in m:
+        # A lone 'street name' column is really the street line in many exports
         m["address"] = m.pop("street_name")
         result.confidence["address"] = result.confidence.pop("street_name", 0.6)
         result.reasons["address"] = result.reasons.pop("street_name", "")

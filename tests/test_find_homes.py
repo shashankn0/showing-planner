@@ -1,4 +1,4 @@
-"""Find Homes page, client profiles, destination lookup, and hosted-mode protections."""
+"""Find Homes page, client profiles, destination lookup, and hosted-mode protections"""
 
 import os
 import time
@@ -48,7 +48,7 @@ class FakeCensus:
 @pytest.fixture(autouse=True)
 def _auth_state(monkeypatch):
     ui.reset_auth_throttle()
-    monkeypatch.setattr(ui, "_pause", lambda _s: None)  # don't really wait in tests
+    monkeypatch.setattr(ui, "_pause", lambda _s: None)  # Don't really wait in tests
     yield
     ui.reset_auth_throttle()
 
@@ -70,9 +70,6 @@ def seeded(settings):
     return settings
 
 
-# ------------------------------------------------------------------ services
-
-
 def test_candidates_pick_up_photo_condition_when_scored(seeded):
     with session_scope(seeded) as s:
         lst = s.scalar(select(Listing).where(Listing.source_listing_id == "SYN9200001"))
@@ -87,7 +84,7 @@ def test_end_to_end_ranking_from_database(seeded):
     prefs = Preferences(max_price=520_000, min_beds=3, min_baths=2, min_sqft=1500, ideal_sqft=2200)
     res = services.run_ranking(seeded, prefs)
     ranked = {r.candidate.mls: r for r in res.ranked}
-    assert set(ranked) == {"SYN9200001", "SYN9200002", "SYN9200004"}  # the 1-bed condo is out
+    assert set(ranked) == {"SYN9200001", "SYN9200002", "SYN9200004"}  # The 1-bed condo is out
     assert [r.candidate.mls for r in res.excluded] == ["SYN9200003"]
     df = services.ranking_table(res)
     assert list(df["Tier"]) == [r.tier for r in res.ranked]
@@ -100,7 +97,7 @@ def test_client_profiles_round_trip(seeded):
     assert services.list_clients(seeded) == [(cid, "Pat & Sam")]
     again = services.load_client_prefs(seeded, cid)
     assert again == prefs
-    # saving the same nickname updates instead of duplicating
+    # Saving the same nickname updates instead of duplicating
     prefs.max_price = 450_000
     assert services.save_client(seeded, "Pat & Sam", prefs) == cid
     assert services.load_client_prefs(seeded, cid).max_price == 450_000
@@ -114,16 +111,13 @@ def test_destination_lookup_success_and_failure(settings):
     )
     assert msg == "" and dest.name == "Work" and dest.max_minutes == 30
     assert dest.lat == pytest.approx(33.75) and dest.address.startswith("100 Main St")
-    # a different address that the (fake) service can't match -> clear message, no destination
+    # An address the (fake) service can't match -> clear message, no destination
     none, msg = services.resolve_destination(
         settings, "Work", "999 Nowhere Ave, Testville, GA 30301", http=FakeCensus(match=False)
     )
     assert none is None and "Couldn't find" in msg
     none, msg = services.resolve_destination(settings, "Work", "hello", http=FakeCensus())
     assert none is None
-
-
-# ------------------------------------------------------------------ page
 
 
 def test_find_homes_shows_empty_state_without_listings(settings):
@@ -163,9 +157,6 @@ def test_main_app_lists_find_homes_first(settings):
     assert any("Find Homes" in t.value for t in at.title)
 
 
-# ------------------------------------------------------------------ hosted mode
-
-
 @pytest.fixture
 def hosted(tmp_path, monkeypatch):
     monkeypatch.setenv("SHOWING_HOSTED", "1")
@@ -188,7 +179,7 @@ def test_hosted_visitors_cannot_see_each_others_data(hosted):
     assert len(services.listings_table(s1)) == 1
     assert any("Shared website mode" in i.value for i in two.info)
 
-    one.run()  # the first visitor still has their data after a rerun
+    one.run()  # The first visitor still has their data after a rerun
     assert not any("No listings to rank" in i.value for i in one.info)
     assert one.session_state["_workspace"] == str(ws1)
 
@@ -214,9 +205,6 @@ def test_hosted_listings_page_offers_only_zip_upload(hosted):
     assert not any("Keep the photos" in label for label in labels)
 
 
-# ------------------------------------------------------------------ password gate
-
-
 def test_password_gate_blocks_until_correct(settings, monkeypatch):
     monkeypatch.setenv("APP_PASSWORD", "open-sesame")
     at = AppTest.from_file(MAIN, default_timeout=30).run()
@@ -239,9 +227,6 @@ def test_password_gate_locks_after_too_many_attempts(settings, monkeypatch):
         at.text_input[0].set_value("bad")
         at.button[0].click().run()
     assert any("Too many attempts" in e.value for e in at.error)
-
-
-# ------------------------------------------------------------------ exposure detection
 
 
 @pytest.mark.parametrize(
@@ -271,13 +256,10 @@ def test_secrets_can_turn_on_hosted_mode(settings, monkeypatch):
     assert s.hosted and s.app_password == "pw"
 
 
-# ------------------------------------------------------------------ review follow-ups
-
-
 def test_one_clients_failures_lock_only_that_client(settings, monkeypatch):
     monkeypatch.setenv("APP_PASSWORD", "open-sesame")
-    monkeypatch.setattr(ui, "_client_key", lambda _s=None: "203.0.113.7")  # the attacker
-    # the attacker keeps reloading (fresh sessions) and guessing
+    monkeypatch.setattr(ui, "_client_key", lambda _s=None: "203.0.113.7")  # The attacker
+    # The attacker keeps reloading (fresh sessions) and guessing
     for _ in range(ui.CLIENT_MAX_FAILURES // 4):
         at = AppTest.from_file(MAIN, default_timeout=30).run()
         for _ in range(4):
@@ -285,16 +267,16 @@ def test_one_clients_failures_lock_only_that_client(settings, monkeypatch):
             at.button[0].click().run()
     locked = AppTest.from_file(MAIN, default_timeout=30).run()
     assert any("Too many failed sign-ins" in e.value for e in locked.error)
-    assert not locked.text_input  # no form to type into, even for the right password
+    assert not locked.text_input  # No form to type into, even for the right password
 
-    # a different visitor is unaffected and can sign in
+    # A different visitor is unaffected and can sign in
     monkeypatch.setattr(ui, "_client_key", lambda _s=None: "198.51.100.20")
     other = AppTest.from_file(MAIN, default_timeout=30).run()
     other.text_input[0].set_value("open-sesame")
     other.button[0].click().run()
     assert any("Find Homes" in t.value for t in other.title)
 
-    # the attacker is released once their lock expires
+    # The attacker is released once their lock expires
     ui._locked_until["203.0.113.7"] = 0.0
     monkeypatch.setattr(ui, "_client_key", lambda _s=None: "203.0.113.7")
     again = AppTest.from_file(MAIN, default_timeout=30).run()
@@ -312,17 +294,17 @@ def test_forged_proxy_headers_are_ignored_unless_a_proxy_is_trusted(monkeypatch)
     monkeypatch.setattr(ui.st, "context", Ctx())
     monkeypatch.setattr(ui.st, "get_option", lambda name: "127.0.0.1")
     untrusted = Settings(data_dir=Path("."))
-    assert ui._client_key(untrusted) == "direct"  # attacker-controlled headers don't pick the key
+    assert ui._client_key(untrusted) == "direct"  # Attacker-controlled headers don't pick the key
     assert ui._client_key(None) == "direct"
     trusted = Settings(data_dir=Path("."), trust_proxy_headers=True)
     assert ui._client_key(trusted) == "198.51.100.9"
-    Ctx.headers = H({"X-Forwarded-For": "6.6.6.6, 2.2.2.2"})  # last hop is our proxy's
+    Ctx.headers = H({"X-Forwarded-For": "6.6.6.6, 2.2.2.2"})  # Last hop is our proxy's
     assert ui._client_key(trusted) == "2.2.2.2"
     Ctx.headers = H({})
     assert ui._client_key(trusted) == "direct"
 
 
-@pytest.mark.parametrize("address", ["", None, "0.0.0.0", "192.168.1.5"])  # noqa: S104
+@pytest.mark.parametrize("address", ["", None, "0.0.0.0", "192.168.1.5"])
 def test_proxy_headers_are_ignored_when_the_server_is_reachable_directly(monkeypatch, address):
     class Ctx:
         headers = {"CF-Connecting-IP": "198.51.100.9"}
@@ -330,9 +312,9 @@ def test_proxy_headers_are_ignored_when_the_server_is_reachable_directly(monkeyp
     monkeypatch.setattr(ui.st, "context", Ctx())
     monkeypatch.setattr(ui.st, "get_option", lambda name: address)
     trusted = Settings(data_dir=Path("."), trust_proxy_headers=True)
-    assert ui._client_key(trusted) == "direct"  # forged headers can't pick the key
+    assert ui._client_key(trusted) == "direct"  # Forged headers can't pick the key
     assert "ignored" in ui.proxy_trust_problem(trusted)
-    assert ui.proxy_trust_problem(Settings(data_dir=Path("."))) is None  # not requested: no noise
+    assert ui.proxy_trust_problem(Settings(data_dir=Path("."))) is None  # Not requested: no noise
 
 
 def test_no_warning_when_proxy_trust_is_safe(monkeypatch):
@@ -345,11 +327,11 @@ def test_spraying_addresses_cannot_reset_other_clients_state(monkeypatch):
     for _ in range(ui.CLIENT_MAX_FAILURES - 1):
         ui._note_failure(1000.0, "victim-attacker")
     assert len(ui._failures["victim-attacker"]) == ui.CLIENT_MAX_FAILURES - 1
-    for i in range(500):  # attacker sprays forged addresses
+    for i in range(500):  # Attacker sprays forged addresses
         ui._note_failure(1000.0, f"fake-{i}")
-    assert len(ui._failures) <= 51  # bounded (50 tracked + the shared overflow bucket)
-    assert len(ui._failures["victim-attacker"]) == ui.CLIENT_MAX_FAILURES - 1  # not evicted
-    ui._note_failure(1000.0, "victim-attacker")  # the 20th failure still locks them
+    assert len(ui._failures) <= 51  # Bounded (50 tracked + the shared overflow bucket)
+    assert len(ui._failures["victim-attacker"]) == ui.CLIENT_MAX_FAILURES - 1  # Not evicted
+    ui._note_failure(1000.0, "victim-attacker")  # The 20th failure still locks them
     assert ui._lock_remaining(1001.0, "victim-attacker") > 0
 
 
@@ -389,7 +371,7 @@ def test_visitor_can_delete_their_own_data(hosted):
     delete.click().run()
     assert not at.exception, at.exception
     assert not ws.exists()
-    assert at.session_state["_workspace"] != str(ws)  # a fresh empty workspace was created
+    assert at.session_state["_workspace"] != str(ws)  # A fresh empty workspace was created
 
 
 def test_workspace_sweep_runs_at_most_every_ten_minutes(hosted):
@@ -397,15 +379,12 @@ def test_workspace_sweep_runs_at_most_every_ten_minutes(hosted):
     old.mkdir(parents=True)
     ancient = time.time() - 3 * 3600
     os.utime(old, (ancient, ancient))
-    ui._last_sweep = time.time() - 60  # swept a minute ago
+    ui._last_sweep = time.time() - 60  # Swept a minute ago
     ui._sweep_stale_workspaces()
-    assert old.exists()  # too soon; left alone
+    assert old.exists()  # Too soon, left alone
     ui._last_sweep = time.time() - 3600
     ui._sweep_stale_workspaces()
     assert not old.exists()
-
-
-# ------------------------------------------------------------------ dollar signs in markdown
 
 
 def test_md_escapes_dollar_signs_so_two_prices_are_not_rendered_as_math():

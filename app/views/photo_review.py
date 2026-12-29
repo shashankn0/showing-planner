@@ -1,4 +1,4 @@
-"""Photo Review: score a listing's photos, see why, and fix anything the model got wrong."""
+"""Photo Review: score a listing's photos, see why, and fix what the model got wrong"""
 
 from __future__ import annotations
 
@@ -12,9 +12,10 @@ from core.db import session_scope
 from core.models import Listing
 from vision.config import FLAG_LABELS, REASON_AUTO_PREFIX, REASON_KEEP, REASON_MANUAL, ROOM_LABELS
 from vision.embedders import VisionUnavailable
+from vision.pipeline import score_photos
 
 COLS = 4
-FLAG_SHOW_AT = 0.6  # show a flag as "possible" at or above this probability
+FLAG_SHOW_AT = 0.6  # Show a flag as "possible" at or above this probability
 
 
 def render() -> None:
@@ -64,7 +65,7 @@ def render() -> None:
     _grid(settings, review)
 
 
-def _run(settings, listing_ids: list[int], rescore: bool) -> None:  # noqa: ANN001
+def _run(settings, listing_ids: list[int], rescore: bool) -> None:
     try:
         with st.status("Scoring photos…", expanded=True) as status:
             runtime = get_runtime(settings)
@@ -75,7 +76,7 @@ def _run(settings, listing_ids: list[int], rescore: bool) -> None:  # noqa: ANN0
                     min(done / total, 1.0) if total else 1.0, text=f"{stage}: {done} of {total}"
                 )
 
-            report = vs.score_listings(settings, runtime, listing_ids, rescore, progress)
+            report = score_photos(settings, runtime, listing_ids, rescore, progress)
             status.update(label="Done", state="complete")
         for note in runtime.notes:
             st.warning(note)
@@ -132,7 +133,7 @@ def _summary(review: vs.ListingReview) -> None:
         )
 
 
-def _toggle_exclude(settings, photo_id: int, key: str) -> None:  # noqa: ANN001
+def _toggle_exclude(settings, photo_id: int, key: str) -> None:
     vs.set_photo_excluded(settings, photo_id, bool(st.session_state.get(key)))
 
 
@@ -146,7 +147,7 @@ def _reason_text(reason: str | None) -> str:
     return ""
 
 
-def _grid(settings, review: vs.ListingReview) -> None:  # noqa: ANN001
+def _grid(settings, review: vs.ListingReview) -> None:
     weakest_id = None
     if review.worst_room:
         in_room = [

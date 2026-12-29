@@ -1,4 +1,4 @@
-"""Demo listings and the RentCast source/service."""
+"""Demo listings and the RentCast source/service"""
 
 import json
 import re
@@ -18,8 +18,8 @@ from sources.demo import DEFAULT_COUNT, demo_listings
 from sources.rentcast import RentCastError, RentCastSource, listing_from_payload
 from sources.values import parse_date
 
-# A trimmed sample shaped like RentCast's documented sale-listing response (fields per
-# https://developers.rentcast.io/reference/sale-listings). Synthetic values.
+# Trimmed sample shaped like RentCast's documented sale-listing response, synthetic values (fields per
+# https://developers.rentcast.io/reference/sale-listings)
 SAMPLE = [
     {
         "id": "100-Test-St,-Testville,-GA-30301",
@@ -45,7 +45,7 @@ SAMPLE = [
         "mlsNumber": "syn123",
     },
     {"formattedAddress": "200 Sample Ave, Testville, GA 30301", "price": "310000", "bedrooms": 3},
-    {"price": 1},  # no address at all
+    {"price": 1},  # No address at all
     "not a dict",
 ]
 
@@ -82,9 +82,6 @@ def settings(tmp_path, monkeypatch):
     return s
 
 
-# ------------------------------------------------------------------ demo listings
-
-
 def test_demo_listings_are_deterministic_labeled_and_varied():
     a, b = (
         demo_listings(DEFAULT_COUNT, seed=7, today=date(2026, 10, 8)),
@@ -109,17 +106,15 @@ def test_demo_listings_load_once_and_rank(settings):
     assert df["Demo data"].all() and (df["Map"] == "import").all()
 
 
-def test_demo_button_adds_listings_on_both_pages(settings):
-    page = "from app.views.find_homes import render\nrender()"
+@pytest.mark.parametrize("name", ["find_homes", "listings", "plan_day"])
+def test_demo_button_adds_listings_on_every_page(settings, name):
+    page = f"from app.views.{name} import render\nrender()"
     at = AppTest.from_string(page, default_timeout=30).run()
     assert not at.exception, at.exception
     next(b for b in at.button if "demo listings" in b.label).click().run()
     assert not at.exception, at.exception
     assert len(services.listings_table(settings)) == DEFAULT_COUNT
-    assert any(s.value.startswith("Tier ") or "Best" in s.value for s in at.subheader) or at.button
-
-
-# ------------------------------------------------------------------ RentCast mapping
+    assert any(f"Added {DEFAULT_COUNT} demo listings" in s.value for s in [*at.success, *at.toast])
 
 
 def test_payload_maps_to_listing():
@@ -146,9 +141,6 @@ def test_iso_timestamps_parse():
     assert parse_date("2026-13-45") is None
 
 
-# ------------------------------------------------------------------ RentCast requests
-
-
 def test_request_params_and_headers_never_leak_the_key_into_params():
     http = FakeHttp(SAMPLE)
     src = RentCastSource("SECRET-KEY", city="Testville", state="ga", max_price=500_000,
@@ -170,7 +162,7 @@ def test_zip_search_and_multi_type_filtering():
     )
     assert src.request_params()["zipCode"] == "30301" and "propertyType" not in src.request_params()
     got = list(src.fetch())
-    assert [g.street for g in got] == ["100 Test St"]  # the type-less result is filtered out
+    assert [g.street for g in got] == ["100 Test St"]  # The type-less result is filtered out
 
 
 @pytest.mark.parametrize(
@@ -218,28 +210,25 @@ def test_error_messages_never_contain_the_key():
         assert "TOP-SECRET" not in str(exc.value)
 
 
-# ------------------------------------------------------------------ RentCast service (cache, privacy)
-
-
 def test_search_imports_listings_and_caches_without_the_key(settings):
     http = FakeHttp(SAMPLE)
     res = services.rentcast_search(settings, "TOP-SECRET", zip_code="30301", http=http, now=1000.0)
     assert (res.fetched, res.from_cache, res.summary.new, res.skipped) == (4, False, 2, 2)
     assert len(http.calls) == 1
-    # repeating the search spends no more quota
+    # Repeating the search spends no more quota
     res2 = services.rentcast_search(
         settings, "TOP-SECRET", zip_code="30301", http=http, now=1000.0 + 600
     )
     assert res2.from_cache and res2.cache_age_minutes == 10 and len(http.calls) == 1
     assert res2.summary.new == 0 and res2.summary.updated == 2
-    # forcing a refresh, or waiting past the cache window, calls again
+    # Forcing a refresh, or waiting past the cache window, calls again
     services.rentcast_search(
         settings, "TOP-SECRET", zip_code="30301", http=http, refresh=True, now=1700.0
     )
     services.rentcast_search(settings, "TOP-SECRET", zip_code="30301", http=http,
                              now=1700.0 + services.RENTCAST_CACHE_SECONDS + 5)  # fmt: skip
     assert len(http.calls) == 3
-    # the key must not be on disk anywhere: cache files or the database
+    # The key must not be on disk anywhere: cache files or the database
     for f in settings.data_dir.rglob("*"):
         if f.is_file():
             assert b"TOP-SECRET" not in f.read_bytes(), f"key found in {f}"
@@ -270,19 +259,16 @@ def test_search_results_flow_into_ranking(settings):
     assert [r.candidate.address.split(",")[0] for r in res.ranked] == ["100 Test St #4B"]
 
 
-# ------------------------------------------------------------------ the page
-
-
 PAGE = "from app.views.listings import render\nrender()"
 
 
 def _spy_on_search(monkeypatch):
-    """Record the API key the page passes to the service, without any network access."""
+    """Record the API key the page passes to the service, without any network access"""
     seen = {}
 
     def spy(settings, api_key, **kw):
         seen["key"] = api_key
-        raise RentCastError("stopped by test")  # never reaches RentCast
+        raise RentCastError("stopped by test")  # Never reaches RentCast
 
     monkeypatch.setattr(services, "rentcast_search", spy)
     return seen
@@ -294,13 +280,13 @@ def test_hosted_page_never_falls_back_to_the_owners_key(tmp_path, monkeypatch):
     from app import ui
 
     monkeypatch.setattr(ui, "SESSION_ROOT", tmp_path / "sessions")
-    assert ui.load_settings().rentcast_api_key == "OWNERS-KEY"  # it is in the environment...
+    assert ui.load_settings().rentcast_api_key == "OWNERS-KEY"  # It is in the environment,
     seen = _spy_on_search(monkeypatch)
     at = AppTest.from_string(PAGE, default_timeout=30).run()
     assert not at.exception, at.exception
     at.text_input(key="rc_zip").set_value("30301")
     next(b for b in at.button if "Search and add" in b.label).click().run()
-    assert seen["key"] == ""  # ...but a visitor who typed nothing gets no key at all
+    assert seen["key"] == ""  # but a visitor who typed nothing gets no key at all
 
 
 def test_hosted_page_uses_the_key_the_visitor_typed(tmp_path, monkeypatch):
@@ -323,4 +309,4 @@ def test_private_mode_page_uses_the_env_key_when_none_typed(settings, monkeypatc
     at.text_input(key="rc_zip").set_value("30301")
     next(b for b in at.button if "Search and add" in b.label).click().run()
     assert seen["key"] == "MY-ENV-KEY"
-    assert any("stopped by test" in e.value for e in at.error)  # errors surface as messages
+    assert any("stopped by test" in e.value for e in at.error)  # Errors surface as messages

@@ -1,4 +1,4 @@
-"""Saved homes (tracking), the Google helpers, and the optional sign-in."""
+"""Saved homes (tracking), the Google helpers, and the optional sign-in"""
 
 import hashlib
 import xml.etree.ElementTree as ET
@@ -33,9 +33,6 @@ def ids(settings):
         return [x.id for x in s.scalars(select(Listing).order_by(Listing.id))]
 
 
-# ------------------------------------------------------------------ tracking
-
-
 def test_save_is_idempotent_and_defaults_to_interested(settings):
     a, _ = ids(settings)
     services.save_home(settings, a)
@@ -65,7 +62,7 @@ def test_unsave_and_newest_first(settings):
     services.save_home(settings, b)
     assert [h.listing_id for h in services.saved_homes(settings)] == [b, a]
     services.unsave_home(settings, b)
-    services.unsave_home(settings, b)  # already gone: no error
+    services.unsave_home(settings, b)  # Already gone: no error
     assert services.saved_ids(settings) == {a}
 
 
@@ -81,9 +78,6 @@ def test_deleting_a_listing_removes_its_saved_row(settings):
         s.delete(s.get(Listing, a))
     with session_scope(settings) as s:
         assert s.scalar(select(SavedHome)) is None
-
-
-# ------------------------------------------------------------------ google helpers
 
 
 def item(**kw):
@@ -116,15 +110,12 @@ def test_urls_are_encoded_and_need_no_key():
 
 def test_viewer_html_carries_the_key_safely_and_the_elevation_fallback():
     html = earth.viewer_html(33.749, -84.388, 'a"b</script>')
-    assert "key=a%22b%3C%2Fscript%3E&" in html  # nothing can break out of the URL
+    assert "key=a%22b%3C%2Fscript%3E&" in html  # Nothing can break out of the URL
     assert "</script>&" not in html
-    assert 'center="33.749000,-84.388000,0"' in html  # still opens when the lookup fails
+    assert 'center="33.749000,-84.388000,0"' in html  # Still opens when the lookup fails
     assert "x=-84.388000&y=33.749000" in html and "libraries=maps3d" in html
     with pytest.raises(ValueError):
-        earth.viewer_html("33.7; alert(1)", -84.388, "k")  # coordinates are numbers or an error
-
-
-# ------------------------------------------------------------------ pages
+        earth.viewer_html("33.7; alert(1)", -84.388, "k")  # Coordinates are numbers or an error
 
 
 def test_saved_page_shows_homes_and_the_viewer(settings):
@@ -151,10 +142,7 @@ def test_save_button_on_a_tier_card_saves_the_home(settings):
     save.click().run()
     assert not at.exception, at.exception
     assert services.saved_ids(settings) == {listing_id}
-    assert f"save_{listing_id}" not in {b.key for b in at.button}  # now shows ★ Saved
-
-
-# ------------------------------------------------------------------ sign-in
+    assert f"save_{listing_id}" not in {b.key for b in at.button}  # Now shows ★ Saved
 
 
 def test_nothing_changes_when_sign_in_is_not_configured(settings):
@@ -168,7 +156,7 @@ def test_signed_out_visitors_see_only_the_sign_in_button(settings, monkeypatch):
     at = AppTest.from_file(str(ROOT / "app" / "main.py"), default_timeout=30).run()
     assert not at.exception, at.exception
     assert [b.label for b in at.button] == ["Sign in with Google"]
-    assert not at.sidebar.caption  # no app navigation or data behind the gate
+    assert not at.sidebar.caption  # No app navigation or data behind the gate
 
 
 def test_each_signed_in_user_gets_their_own_data_folder(settings, monkeypatch):
@@ -188,7 +176,7 @@ def test_settings_page_explains_sign_in_when_it_is_off(settings):
     ).run()
     assert not at.exception, at.exception
     assert "Google sign-in" in [h.value for h in at.subheader]
-    assert any("[auth]" in c.value for c in at.code)  # the copy-paste template is shown
+    assert any("[auth]" in c.value for c in at.code)  # The copy-paste template is shown
 
 
 def test_settings_page_shows_who_is_signed_in(settings, monkeypatch):
@@ -199,7 +187,7 @@ def test_settings_page_shows_who_is_signed_in(settings, monkeypatch):
     ).run()
     assert not at.exception, at.exception
     assert any("ann@example.com" in s.value for s in at.success)
-    assert not any("[auth]" in c.value for c in at.code)  # no template once it's set up
+    assert not any("[auth]" in c.value for c in at.code)  # No template once it's set up
 
 
 def test_secrets_template_has_every_key_streamlit_needs():

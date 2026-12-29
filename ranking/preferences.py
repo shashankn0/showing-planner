@@ -1,9 +1,8 @@
-"""What a client is looking for, in their own words.
+"""What a client is looking for, in their own words
 
-Fair-housing design rule: every ranking criterion is listed here, and `Preferences.from_dict`
-rejects anything else. Criteria describe the *property* (price, size, condition, age, lot) or
-the *client's own stated needs* (commute to places they name, budget). There is deliberately no
-way to express neighborhood demographics, and no free-form "neighborhood quality" score.
+Fair-housing rule: every ranking criterion is listed here and `Preferences.from_dict` rejects others
+Criteria describe the *property* or the *client's own stated needs*, never neighborhood
+demographics or a "neighborhood quality" score
 """
 
 from __future__ import annotations
@@ -11,7 +10,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-# key -> label shown in the UI. This is the complete allowlist of ranking criteria.
+# Key -> label shown in the UI. This is the complete allowlist of ranking criteria
 CRITERIA: dict[str, str] = {
     "price_fit": "Price vs. budget",
     "beds_baths": "Bedrooms and bathrooms",
@@ -39,46 +38,43 @@ CONDITION_MODES = {
     "move_in_ready": "Wants move-in ready",
     "renovation_ok": "Open to a project / fixer-upper",
 }
-TIERS = ("S", "A", "B", "C", "D")
-DEFAULT_CUTOFFS = {"S": 85.0, "A": 72.0, "B": 58.0, "C": 45.0}  # below C -> D
+DEFAULT_CUTOFFS = {"S": 85.0, "A": 72.0, "B": 58.0, "C": 45.0}  # Below C -> D
 DEFAULT_STATUSES = ["active", "coming_soon"]
 
 
 @dataclass
 class Destination:
-    """A place the client named (work, family, school drop-off). Never inferred."""
+    """A place the client named (work, family, school drop-off). Never inferred"""
 
     name: str
     lat: float
     lon: float
     weight: float = 1.0
-    max_minutes: float | None = None  # hard limit if set
-    address: str = ""  # as typed, kept so a saved profile can show it again
+    max_minutes: float | None = None  # Hard limit if set
+    address: str = ""  # As typed, kept so a saved profile can show it again
 
 
 @dataclass
 class Preferences:
-    # budget
+    # Budget
     max_price: int | None = None
     min_price: int | None = None
     target_price: int | None = None
-    # the home
+    # The home
     min_beds: int | None = None
     min_baths: float | None = None
     min_sqft: int | None = None
     ideal_sqft: int | None = None
     ideal_lot_sqft: int | None = None
     min_year_built: int | None = None
-    property_types: list[str] = field(default_factory=list)  # empty = any
+    property_types: list[str] = field(default_factory=list)  # Empty = any
     statuses: list[str] = field(default_factory=lambda: list(DEFAULT_STATUSES))
-    # the client's places
+    # The client's places
     destinations: list[Destination] = field(default_factory=list)
-    # how the client feels about condition (chosen by the agent from what the client said)
+    # How the client feels about condition (chosen by the agent from what the client said)
     condition_mode: str = "neutral"
     weights: dict[str, float] = field(default_factory=lambda: dict(DEFAULT_WEIGHTS))
     tier_cutoffs: dict[str, float] = field(default_factory=lambda: dict(DEFAULT_CUTOFFS))
-
-    # ------------------------------------------------------------------ validation
 
     def validate(self) -> None:
         unknown = set(self.weights) - set(CRITERIA)
@@ -106,14 +102,12 @@ class Preferences:
             w["condition"] = 0.0
         return w
 
-    # ------------------------------------------------------------------ (de)serialization
-
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> Preferences:
-        """Strict: unknown keys raise instead of being silently accepted."""
+        """Strict: unknown keys raise instead of being silently accepted"""
         raw = dict(raw)
         known = set(cls.__dataclass_fields__)
         unknown = set(raw) - known

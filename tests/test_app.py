@@ -1,4 +1,4 @@
-"""Service-level and page-render tests for the Streamlit app (no browser needed)."""
+"""Service-level and page-render tests for the Streamlit app (no browser needed)"""
 
 from pathlib import Path
 
@@ -26,7 +26,7 @@ def settings(tmp_path, monkeypatch):
 
 
 class FakeCensus:
-    """Minimal Census batch stand-in: matches everything near Atlanta."""
+    """Minimal Census batch stand-in: matches everything near Atlanta"""
 
     def post(self, url, **kw):
         import csv
@@ -51,11 +51,8 @@ def make_img(path: Path):
     import hashlib
 
     path.parent.mkdir(parents=True, exist_ok=True)
-    r, g, b = hashlib.md5(str(path).encode()).digest()[:3]  # distinct pixels per file
+    r, g, b = hashlib.md5(str(path).encode()).digest()[:3]  # Distinct pixels per file
     Image.new("RGB", (80, 60), (r, g, b)).save(path)
-
-
-# ------------------------------------------------------------------ services
 
 
 def test_import_flow_end_to_end(settings):
@@ -112,9 +109,6 @@ def test_scan_rejects_a_folder_that_does_not_exist(settings, tmp_path):
         services.scan_photos(settings, folder=tmp_path / "nope")
 
 
-# ------------------------------------------------------------------ pages render
-
-
 @pytest.mark.parametrize("page", PAGES)
 def test_every_page_renders_on_an_empty_database(settings, page):
     at = AppTest.from_string(
@@ -144,7 +138,7 @@ def test_main_app_boots_with_navigation(settings):
     at = AppTest.from_file(str(Path(__file__).parents[1] / "app" / "main.py"), default_timeout=30)
     at.run()
     assert not at.exception, at.exception
-    assert any("Find Homes" in t.value for t in at.title)  # landing page
+    assert any("Find Homes" in t.value for t in at.title)  # Landing page
 
 
 def test_settings_page_saves_defaults(settings):

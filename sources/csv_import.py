@@ -1,4 +1,4 @@
-"""CsvImportSource: import listings from any CSV/TSV/Excel export, no fixed layout required."""
+"""Import listings from any CSV/TSV/Excel export, no fixed layout required"""
 
 from __future__ import annotations
 
@@ -38,11 +38,11 @@ ACRES_TO_SQFT = 43_560
 
 @dataclass
 class ImportAnalysis:
-    """Everything the UI needs to show a mapping for confirmation before importing."""
+    """Everything the UI needs to show a mapping for confirmation before importing"""
 
     table: Table
     detection: MappingResult
-    mapping: dict[str, str]  # effective: saved profile > auto-detected, then user overrides
+    mapping: dict[str, str]  # Effective: saved profile > auto-detected, then user overrides
     profile_name: str | None = None
     warnings: list[str] = field(default_factory=list)
 
@@ -68,7 +68,7 @@ def analyze_table(
         if col is None or col == "":
             mapping.pop(fname, None)
         elif col in table.headers:
-            # one column can only feed one field
+            # One column can only feed one field
             for other in [k for k, v in mapping.items() if v == col and k != fname]:
                 mapping.pop(other)
             mapping[fname] = col
@@ -109,8 +109,6 @@ class CsvImportSource(ListingSource):
     ) -> CsvImportSource:
         return cls(analysis.table, analysis.mapping, prefs, is_synthetic)
 
-    # ------------------------------------------------------------------ rows
-
     def fetch(self) -> Iterator[RawListing]:
         self.skipped, self.assumed_defaults = [], 0
         for n, row in enumerate(self.table.rows, start=1):
@@ -134,16 +132,14 @@ class CsvImportSource(ListingSource):
         parsed = parse_full_address(g("address")) if g("address") else ParsedAddress()
         street = parsed.street
         unit = parsed.unit
-        if "street_name" in self.mapping and "street_number" in self.mapping:
-            composed = compose_street(
+        if g("street_number") and g("street_name"):
+            street = compose_street(
                 g("street_number"),
                 g("street_dir_prefix"),
                 g("street_name"),
                 g("street_suffix"),
                 g("street_dir_suffix"),
             )
-            if g("street_number") and g("street_name"):
-                street, unit = composed, unit
         if unit is None and street:
             street, unit = split_unit(street)
         unit = clean(g("unit")).upper() or unit
@@ -165,7 +161,7 @@ class CsvImportSource(ListingSource):
         full, half, total = self._baths(g)
         lat, lon = to_float(g("latitude")), to_float(g("longitude"))
         if lat is not None and lon is not None and not (15 <= lat <= 72 and -180 <= lon <= -60):
-            lat = lon = None  # outside the US: ignore rather than trust a bad column
+            lat = lon = None  # Outside the US: ignore rather than trust a bad column
         elif (lat is None) != (lon is None):
             lat = lon = None
 
@@ -208,7 +204,7 @@ class CsvImportSource(ListingSource):
         y = to_int(value)
         return y if y is not None and 1700 <= y <= 2100 else None
 
-    def _baths(self, g) -> tuple[int | None, int | None, float | None]:  # noqa: ANN001
+    def _baths(self, g) -> tuple[int | None, int | None, float | None]:
         if self.mapping.get("baths_full") or self.mapping.get("baths_half"):
             full, half = to_int(g("baths_full")), to_int(g("baths_half"))
             if full is not None or half is not None:

@@ -1,4 +1,4 @@
-"""Labeling: rate photos 1-5 with one keypress. Your labels train the model."""
+"""Labeling: rate photos 1-5 with one keypress to train the model"""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from core.db import session_scope
 from core.models import Photo
 from vision.config import FLAG_LABELS, FLAGS, ROOM_LABELS, ROOMS, RUBRIC_VERSION
 from vision.embedders import VisionUnavailable
+from vision.train import TrainingError
 
 SCORE_NAMES = {1: "Poor", 2: "Fair", 3: "Average", 4: "Good", 5: "Like new"}
 ROOM_KEYS = {
@@ -30,7 +31,7 @@ FLAG_KEYS = {
     "clutter": "C",
     "poor_photo_quality": "P",
 }
-GOAL = 300  # a good first target; 300-500 is the plan
+GOAL = 300  # First target, 300 to 500 is better
 QUEUE_SIZE = 20
 
 RUBRIC_MD = f"""
@@ -132,10 +133,7 @@ def render() -> None:
     _train_section(settings, stats, ready)
 
 
-# ------------------------------------------------------------------ preparing photos
-
-
-def _prepare(settings) -> None:  # noqa: ANN001
+def _prepare(settings) -> None:
     try:
         with st.status("Reading photos…", expanded=True) as status:
             runtime = get_runtime(settings)
@@ -155,10 +153,7 @@ def _prepare(settings) -> None:  # noqa: ANN001
         )
 
 
-# ------------------------------------------------------------------ the labeling card
-
-
-def _ensure_queue(settings) -> list[vs.QueueItem]:  # noqa: ANN001
+def _ensure_queue(settings) -> list[vs.QueueItem]:
     queue: list[vs.QueueItem] = st.session_state.get("lab_queue", [])
     pos = st.session_state.get("lab_pos", 0)
     if not queue or pos >= len(queue):
@@ -167,7 +162,7 @@ def _ensure_queue(settings) -> list[vs.QueueItem]:  # noqa: ANN001
     return queue
 
 
-def _submit(settings, photo_id: int, score: int | None, unsure: bool = False) -> None:  # noqa: ANN001
+def _submit(settings, photo_id: int, score: int | None, unsure: bool = False) -> None:
     room = st.session_state.get(f"room_{photo_id}", "other")
     flags = [f for f in FLAGS if st.session_state.get(f"flag_{f}_{photo_id}")]
     spent = int((time.time() - st.session_state.get("lab_t0", time.time())) * 1000)
@@ -185,12 +180,12 @@ def _skip() -> None:
     st.session_state["lab_pos"] = st.session_state.get("lab_pos", 0) + 1
 
 
-def _exclude(settings, photo_id: int) -> None:  # noqa: ANN001
+def _exclude(settings, photo_id: int) -> None:
     vs.exclude_photo(settings, photo_id)
     _skip()
 
 
-def _undo(settings) -> None:  # noqa: ANN001
+def _undo(settings) -> None:
     pid = vs.undo_last_label(settings)
     if pid is not None:
         queue = st.session_state.get("lab_queue", [])
@@ -200,12 +195,10 @@ def _undo(settings) -> None:  # noqa: ANN001
         st.session_state["lab_last"] = "(undone)"
 
 
-def _labeling_card(settings, ready: bool) -> None:  # noqa: ANN001
+def _labeling_card(settings, ready: bool) -> None:
     queue = _ensure_queue(settings)
     if not queue:
-        st.success(
-            "Every available photo has a label. Nice! Add more photos, or train a model below."
-        )
+        st.success("Every available photo has a label. Add more photos, or train a model below.")
         return
     item = queue[st.session_state["lab_pos"]]
     with session_scope(settings) as s:
@@ -271,7 +264,7 @@ def _labeling_card(settings, ready: bool) -> None:  # noqa: ANN001
             _show_guess(settings, ready, pid)
 
 
-def _show_guess(settings, ready: bool, pid: int) -> None:  # noqa: ANN001
+def _show_guess(settings, ready: bool, pid: int) -> None:
     if not ready:
         st.caption("Needs the photo model.")
         return
@@ -287,10 +280,7 @@ def _show_guess(settings, ready: bool, pid: int) -> None:  # noqa: ANN001
     )
 
 
-# ------------------------------------------------------------------ training
-
-
-def _train_section(settings, stats: vs.LabelStats, ready: bool) -> None:  # noqa: ANN001
+def _train_section(settings, stats: vs.LabelStats, ready: bool) -> None:
     st.subheader("Train a model from your labels")
     st.caption(
         "Compares two small models on your labels, tests the winner on a holdout set you never "
@@ -309,7 +299,7 @@ def _train_section(settings, stats: vs.LabelStats, ready: bool) -> None:  # noqa
                 status.update(label="Trained", state="complete")
             st.session_state["trained_version"] = version
             st.rerun()
-        except vs.TrainingError as exc:
+        except TrainingError as exc:
             st.warning(str(exc))
         except (VisionUnavailable, OSError) as exc:
             st.error(f"Couldn't train: {exc}")
@@ -320,11 +310,11 @@ def _train_section(settings, stats: vs.LabelStats, ready: bool) -> None:  # noqa
         _model_row(settings, v, v["version"] == active)
 
 
-def _fmt(x) -> str:  # noqa: ANN001
+def _fmt(x) -> str:
     return "n/a" if x is None else f"{x:.2f}"
 
 
-def _model_row(settings, v: dict, is_active: bool) -> None:  # noqa: ANN001
+def _model_row(settings, v: dict, is_active: bool) -> None:
     name = v["version"]
     best = v["candidates"][v["chosen_head"]]["cv"]
     with st.container(border=True):

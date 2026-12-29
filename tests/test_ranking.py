@@ -29,9 +29,6 @@ def run(cands, p, **kw):
     return rank(cands, p, today=TODAY, **kw)
 
 
-# ------------------------------------------------------------------ preferences are strict
-
-
 def test_unknown_preference_fields_are_rejected():
     with pytest.raises(ValueError, match="Unknown preference"):
         Preferences.from_dict({"max_price": 1, "median_income": 100})
@@ -81,9 +78,6 @@ def test_ranking_data_model_has_no_demographic_style_fields():
     assert not [n for n in names if any(b in n.lower() for b in banned)]
 
 
-# ------------------------------------------------------------------ hard requirements
-
-
 def test_listings_failing_requirements_are_excluded_with_reasons():
     cands = [
         cand(1),
@@ -110,9 +104,6 @@ def test_missing_facts_do_not_exclude_but_are_flagged():
     assert any("Price not listed" in u for u in r.unknowns)
 
 
-# ------------------------------------------------------------------ scoring behaviour
-
-
 def test_cheaper_and_roomier_homes_score_higher():
     cands = [cand(1, price=440_000, sqft=1550), cand(2, price=380_000, sqft=2100)]
     res = run(cands, prefs())
@@ -133,11 +124,11 @@ def test_score_is_renormalized_when_a_criterion_has_no_data():
     full = run([cand(1)], prefs()).ranked[0]
     partial = run([cand(1, sqft=None)], prefs()).ranked[0]
     assert partial.coverage < 1.0 <= full.coverage + 1e-9
-    assert partial.score is not None  # re-weighted over what is known, not zeroed
+    assert partial.score is not None  # Re-weighted over what is known, not zeroed
 
 
 def test_not_enough_data_gives_question_mark_tier_not_a_guess():
-    bare = Candidate(id=1, address="1 Bare St")  # nothing known
+    bare = Candidate(id=1, address="1 Bare St")  # Nothing known
     res = run([bare], prefs())
     assert res.ranked[0].tier == "?" and res.ranked[0].score is None
 
@@ -152,9 +143,6 @@ def test_value_needs_enough_comparable_homes():
     priciest = next(r for r in res.ranked if r.candidate.id == 8)
     v = lambda r: next(f.score for f in r.factors if f.key == "value")  # noqa: E731
     assert v(cheapest) > v(priciest)
-
-
-# ------------------------------------------------------------------ commute
 
 
 def test_commute_uses_client_named_places_and_limits():
@@ -177,9 +165,6 @@ def test_commute_limit_excludes_and_missing_coordinates_are_unknown():
     assert any("No data for" in u for u in res.ranked[0].unknowns)
 
 
-# ------------------------------------------------------------------ condition modes
-
-
 def test_condition_modes_change_what_is_preferred():
     nice, rough = (
         cand(1, condition=4.8, condition_photos=12),
@@ -200,9 +185,6 @@ def test_condition_factor_reports_photo_basis():
     res = run([cand(1, condition=4.0, condition_photos=9)], prefs(condition_mode="move_in_ready"))
     f = next(f for f in res.ranked[0].factors if f.key == "condition")
     assert "4.0/5 from 9 photo(s)" in f.detail
-
-
-# ------------------------------------------------------------------ explanations
 
 
 STEERING_WORDS = re.compile(

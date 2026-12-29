@@ -1,4 +1,4 @@
-"""The ListingSource contract. Every way of getting listings in goes through this."""
+"""The ListingSource contract: every way of getting listings in goes through it"""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from sources.addresses import address_key, format_full
 
 @dataclass
 class RawListing:
-    """A listing as produced by any source, already normalized. Only the address is required."""
+    """A listing from any source, already normalized. Only the address is required"""
 
     source: str
     street: str
@@ -56,10 +56,10 @@ class RawListing:
 
 
 class ListingSource(ABC):
-    """Anything that can produce listings: a CSV export, manual entry, a licensed feed."""
+    """Anything that can produce listings: a CSV export, manual entry, a licensed feed"""
 
     name: str = "source"
 
     @abstractmethod
     def fetch(self) -> Iterable[RawListing]:
-        """Yield normalized listings. Must not scrape sites that prohibit it."""
+        """Yield normalized listings. Must not scrape sites that prohibit it"""

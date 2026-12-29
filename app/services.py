@@ -1,4 +1,4 @@
-"""UI-independent actions used by the Streamlit pages (so they can be tested without a browser)."""
+"""UI-independent actions for the Streamlit pages, testable without a browser"""
 
 from __future__ import annotations
 
@@ -53,7 +53,7 @@ class ImportSummary:
 
 
 def preview_rows(analysis: ImportAnalysis, settings: Settings, n: int = 8) -> pd.DataFrame:
-    """First rows as they will be imported, for the user to sanity-check the mapping."""
+    """First rows as they will be imported, to check the mapping"""
     src = CsvImportSource.from_analysis(analysis, settings.prefs)
     rows = []
     for raw in src.fetch():
@@ -64,13 +64,12 @@ def preview_rows(analysis: ImportAnalysis, settings: Settings, n: int = 8) -> pd
 
 
 def _raw_to_preview(raw: RawListing) -> dict:
-    baths = raw.baths_total
     return {
         "MLS #": raw.source_listing_id or "",
         "Address": raw.address_full,
         "Price": raw.list_price,
         "Beds": raw.beds,
-        "Baths": baths,
+        "Baths": raw.baths_total,
         "Sq ft": raw.sqft,
         "Status": raw.status or "",
         "Access": raw.access_type,
@@ -150,16 +149,13 @@ def geocode_listing_ids(
         return Geocoder(settings, http).geocode_listings(s, list(s.scalars(q)), force=force)
 
 
-# ------------------------------------------------------------------ photos
-
-
 @dataclass
 class PhotoScan:
     root: Path
     groups: list[PhotoGroup]
     report: MatchReport
     address_by_id: dict[int, str]
-    new_listing_keys: set[str]  # folder names that look like addresses (can create a listing)
+    new_listing_keys: set[str]  # Folder names that look like addresses (can create a listing)
     cleanup_dir: Path | None = None
 
 
@@ -191,7 +187,7 @@ def apply_photos(
     assignments: dict[str, int | str | None],
     mode: str = "copy",
 ) -> IngestResult:
-    """`assignments` maps group key -> listing id, NEW_LISTING, or None (skip)."""
+    """`assignments` maps group key -> listing id, NEW_LISTING, or None (skip)"""
     total = IngestResult()
     by_key = {g.key: g for g in scan.groups}
     with session_scope(settings) as s:
@@ -215,9 +211,6 @@ def apply_photos(
     if scan.cleanup_dir and scan.cleanup_dir.exists() and mode == "copy":
         shutil.rmtree(scan.cleanup_dir, ignore_errors=True)
     return total
-
-
-# ------------------------------------------------------------------ tables
 
 
 def listings_table(settings: Settings) -> pd.DataFrame:
@@ -245,14 +238,10 @@ def listings_table(settings: Settings) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-# ------------------------------------------------------------------ ranking ("Find Homes")
-
-
 def candidates_from_db(settings: Settings) -> list[Candidate]:
-    """Listings reduced to the facts the ranking may use, plus photo condition when scored.
+    """Listings reduced to the facts the ranking may use, plus photo condition when scored
 
-    Photo scores come from the active model's version when it has scored a listing, otherwise
-    from the most recent scoring run.
+    Photo scores come from the active model's version if it scored the listing, else the latest run
     """
     active = registry.active_version(settings.models_dir)
     with session_scope(settings) as s:
@@ -311,7 +300,7 @@ def resolve_destination(
     max_minutes: float | None = None,
     http: Http | None = None,
 ) -> tuple[Destination | None, str]:
-    """Geocode a place the client named. Returns (destination, message-if-failed)."""
+    """Geocode a place the client named. Returns (destination, message-if-failed)"""
     with session_scope(settings) as s:
         found = Geocoder(settings, http).geocode_text(s, address)
     if found is None:
@@ -330,7 +319,7 @@ def resolve_destination(
 
 
 def save_client(settings: Settings, label: str, prefs: Preferences) -> int:
-    """Save a client's search criteria under a nickname (create or update)."""
+    """Save a client's search criteria under a nickname (create or update)"""
     label = label.strip()
     if not label:
         raise ValueError("Give the client a nickname first.")
@@ -358,9 +347,6 @@ def load_client_prefs(settings: Settings, client_id: int) -> Preferences | None:
         return Preferences.from_dict(client.preferences)
 
 
-# ------------------------------------------------------------------ saved homes (tracking)
-
-
 @dataclass
 class SavedItem:
     listing_id: int
@@ -382,7 +368,7 @@ def saved_ids(settings: Settings) -> set[int]:
 
 
 def save_home(settings: Settings, listing_id: int) -> None:
-    """Start tracking a listing. Saving one that is already saved changes nothing."""
+    """Start tracking a listing. Saving one that is already saved changes nothing"""
     with session_scope(settings) as s:
         if s.get(Listing, listing_id) is None:
             raise ValueError("That listing no longer exists.")
@@ -413,7 +399,7 @@ def unsave_home(settings: Settings, listing_id: int) -> None:
 
 
 def saved_homes(settings: Settings) -> list[SavedItem]:
-    """Saved homes, newest first, with the listing facts the pipeline page shows."""
+    """Saved homes, newest first, with the listing facts the pipeline page shows"""
     with session_scope(settings) as s:
         q = (
             select(SavedHome, Listing)
@@ -439,7 +425,7 @@ def saved_homes(settings: Settings) -> list[SavedItem]:
 
 
 def first_photos(settings: Settings, listing_ids: list[int]) -> dict[int, Photo]:
-    """First usable photo per listing, for thumbnails in result cards."""
+    """First usable photo per listing, for thumbnails in result cards"""
     out: dict[int, Photo] = {}
     with session_scope(settings) as s:
         q = (
@@ -453,7 +439,7 @@ def first_photos(settings: Settings, listing_ids: list[int]) -> dict[int, Photo]
 
 
 def ranking_table(result: RankingResult) -> pd.DataFrame:
-    """Flat table of the tier list (for display and CSV export)."""
+    """Flat table of the tier list (display and CSV export)"""
     rows = []
     for r in result.ranked:
         c = r.candidate
@@ -476,13 +462,11 @@ def ranking_table(result: RankingResult) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-# ------------------------------------------------------------------ demo data and RentCast search
-
 RENTCAST_CACHE_SECONDS = 6 * 3600
 
 
 def load_demo_listings(settings: Settings, n: int = DEMO_COUNT) -> ImportSummary:
-    """Add clearly-labeled synthetic listings so anyone can try the app with no data."""
+    """Add clearly-labeled synthetic listings so anyone can try the app with no data"""
     summary = ImportSummary()
     with session_scope(settings) as s:
         batch = ImportBatch(source="demo", filename="demo listings", rows_total=n)
@@ -521,11 +505,11 @@ def rentcast_search(
     http: RentCastHttp | None = None,
     now: float | None = None,
 ) -> RentCastResult:
-    """Search RentCast (one API call) and add the results as listings.
+    """Search RentCast (one API call) and add the results as listings
 
-    Results are cached for a few hours by search, so repeating a search doesn't spend more of the
-    user's monthly quota. The API key is used only for the request: it is never written to the
-    cache, the database or logs. The hosted site never supplies a key of its own.
+    Results are cached a few hours per search to spare the user's monthly quota
+    The API key is used only for the request: never written to cache, database or logs
+    The hosted site never supplies a key of its own
     """
     src = RentCastSource(
         api_key,
@@ -537,7 +521,7 @@ def rentcast_search(
         limit=limit,
         http=http,
     )
-    params = src.request_params()  # validates the location before anything is spent
+    params = src.request_params()  # Validates the location before anything is spent
     path = _rentcast_cache_path(settings, params)
     now = time.time() if now is None else now
     payload, from_cache, age = None, False, 0

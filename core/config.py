@@ -1,7 +1,6 @@
-"""Runtime settings.
+"""Runtime settings
 
-Secrets and machine paths come from the environment / `.env` (gitignored).
-Non-secret preferences live in `<data_dir>/settings.yaml` so they can be edited in the UI.
+Secrets and machine paths come from the environment / `.env`, preferences from `<data_dir>/settings.yaml`
 """
 
 from __future__ import annotations
@@ -24,7 +23,7 @@ DISCLAIMER = (
 
 @dataclass
 class UserPrefs:
-    """Editable, non-secret preferences persisted in settings.yaml."""
+    """Editable, non-secret preferences persisted in settings.yaml"""
 
     default_city: str = ""
     default_state: str = "GA"
@@ -52,11 +51,11 @@ class Settings:
     google_maps_api_key: str | None = None
     nominatim_user_agent: str = DEFAULT_NOMINATIM_UA
     prefs: UserPrefs = field(default_factory=UserPrefs)
-    # Hosted (shared website) mode: every visitor gets an isolated, temporary workspace.
+    # Hosted (shared website) mode: every visitor gets an isolated, temporary workspace
     hosted: bool = False
     app_password: str | None = None
-    # Only set when a proxy YOU control sits in front (e.g. Cloudflare Tunnel): client-address
-    # headers can be forged by anyone who reaches the app directly.
+    # Only set behind a proxy YOU control (e.g. Cloudflare Tunnel):
+    # anyone who reaches the app directly can forge client-address headers
     trust_proxy_headers: bool = False
     rentcast_api_key: str | None = None
 

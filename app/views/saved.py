@@ -1,4 +1,4 @@
-"""Saved Homes: the homes being tracked, where each one stands, and ways to look at them."""
+"""Saved Homes: tracked homes, where each stands, and ways to look at them"""
 
 from __future__ import annotations
 
@@ -47,7 +47,7 @@ def render() -> None:
     )
 
 
-def _viewer(settings, homes: list[services.SavedItem]) -> None:  # noqa: ANN001
+def _viewer(settings, homes: list[services.SavedItem]) -> None:
     st.subheader("See a home")
     by_id = {h.listing_id: h for h in homes}
     h = by_id[
@@ -64,13 +64,12 @@ def _viewer(settings, homes: list[services.SavedItem]) -> None:  # noqa: ANN001
         st.caption(
             "This home has no map coordinates yet. Re-import it with “Look up map coordinates” on."
         )
-    if not (placed and settings.google_maps_api_key):
-        if placed:
-            st.caption(
-                "To see a 3D view inside this page, set GOOGLE_MAPS_API_KEY (see docs/WEBSITE.md)."
-            )
+    if not placed:
         return
-    # one switch per home, off by default: every 3D map load is billed by Google
+    if not settings.google_maps_api_key:
+        st.caption("To see a 3D view inside this page, set GOOGLE_MAPS_API_KEY in .env.")
+        return
+    # Off by default: Google bills every 3D map load
     if st.toggle("Show 3D view", key=f"show3d_{h.listing_id}"):
         components.html(
             earth.viewer_html(h.lat, h.lon, settings.google_maps_api_key, VIEWER_HEIGHT),
@@ -78,15 +77,15 @@ def _viewer(settings, homes: list[services.SavedItem]) -> None:  # noqa: ANN001
         )
 
 
-def _set_status(settings, listing_id: int) -> None:  # noqa: ANN001
+def _set_status(settings, listing_id: int) -> None:
     services.update_saved(settings, listing_id, status=st.session_state[f"status_{listing_id}"])
 
 
-def _set_notes(settings, listing_id: int) -> None:  # noqa: ANN001
+def _set_notes(settings, listing_id: int) -> None:
     services.update_saved(settings, listing_id, notes=st.session_state[f"notes_{listing_id}"])
 
 
-def _card(settings, h: services.SavedItem, photo) -> None:  # noqa: ANN001
+def _card(settings, h: services.SavedItem, photo) -> None:
     with st.container(border=True):
         left, right = st.columns([3, 4])
         with left:

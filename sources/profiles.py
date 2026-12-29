@@ -1,5 +1,7 @@
-"""Remember column layouts the user has confirmed, so the next export of the same shape
-imports with zero clicks. Stored as small YAML files under <data_dir>/mappings/."""
+"""Remember confirmed column layouts so the next export of the same shape needs no clicks
+
+Stored as YAML files under <data_dir>/mappings/
+"""
 
 from __future__ import annotations
 
@@ -24,7 +26,7 @@ def _slug(name: str) -> str:
 class Profile:
     name: str
     mapping: dict[str, str]
-    headers: list[str]  # normalized fingerprint
+    headers: list[str]  # Normalized fingerprint
 
     def similarity(self, headers: list[str]) -> float:
         a, b = set(self.headers), set(fingerprint(headers))
@@ -52,7 +54,7 @@ def load_profiles(directory: Path) -> list[Profile]:
             raw = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
             out.append(Profile(raw["name"], raw["mapping"], raw["headers"]))
         except (KeyError, TypeError, yaml.YAMLError):
-            continue  # ignore hand-edited files that no longer parse
+            continue  # Ignore hand-edited files that no longer parse
     return out
 
 
@@ -63,7 +65,7 @@ def find_profile(
     cols = set(headers)
     for prof in load_profiles(directory):
         sim = prof.similarity(headers)
-        # every mapped column must still exist under its exact header text
+        # Every mapped column must still exist under its exact header text
         if (
             sim >= min_similarity
             and sim > best_sim

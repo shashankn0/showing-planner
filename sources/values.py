@@ -1,4 +1,4 @@
-"""Tolerant parsers for the messy values found in MLS / portal exports."""
+"""Tolerant parsers for the messy values in MLS / portal exports"""
 
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ def to_int(value: object) -> int | None:
 
 
 def parse_price(value: object) -> int | None:
-    """'$425,000', '425000.00', '425K', '1.2M' -> int dollars."""
+    """'$425,000', '425000.00', '425K', '1.2M' -> int dollars"""
     if is_missing(value):
         return None
     s = str(value).strip().lower().replace("$", "").replace(",", "")
@@ -47,7 +47,7 @@ def parse_price(value: object) -> int | None:
 
 
 def parse_baths(value: object) -> tuple[int | None, int | None, float | None]:
-    """Return (full, half, total) from '2.5', '2/1', '2 full 1 half', '2F 1H', '3'."""
+    """Return (full, half, total) from '2.5', '2/1', '2 full 1 half', '2F 1H', '3'"""
     if is_missing(value):
         return None, None, None
     s = str(value).strip().lower()
@@ -116,13 +116,10 @@ def normalize_status(value: object) -> str | None:
     return s[:32]
 
 
-ACCESS_TYPES = ("go_direct", "call_first", "appointment", "unknown")
-
-
 def classify_access(text: object) -> str:
-    """Best-effort suggestion from free-text showing instructions. Editable in the UI.
+    """Best-effort suggestion from free-text showing instructions, editable in the UI
 
-    Heuristic only: the listing's own instructions always win, and the agent must follow them.
+    Heuristic only: the listing's own instructions always win, and the agent must follow them
     """
     if is_missing(text):
         return "unknown"
@@ -141,10 +138,9 @@ _CODE_RE = re.compile(rf"(?i)\b({_CODE_WORDS})\b([^\n.;]{{0,24}}?)(#?\d{{3,8}}#?
 
 
 def redact_access_codes(text: object) -> str | None:
-    """Mask digits that follow words like 'code' / 'alarm' / 'lockbox' so we never store them.
+    """Mask digits after words like 'code' / 'alarm' / 'lockbox' so we never store them
 
-    Not a security control; a guardrail against accidentally keeping door/alarm codes in a
-    local database when showing-instruction fields are imported.
+    Not a security control, only a guard against keeping door/alarm codes in a local database
     """
     if is_missing(text):
         return None

@@ -1,4 +1,4 @@
-"""SQLAlchemy models. Schema changes go through Alembic (core/migrations)."""
+"""SQLAlchemy models. Schema changes go through Alembic (core/migrations)"""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
 def utcnow() -> datetime:
-    """Naive UTC timestamp (SQLite has no timezone type)."""
+    """Naive UTC timestamp (SQLite has no timezone type)"""
     return datetime.now(UTC).replace(tzinfo=None)
 
 
@@ -29,14 +29,11 @@ class Base(DeclarativeBase):
     pass
 
 
-# --------------------------------------------------------------------------- listings
-
-
 class ImportBatch(Base):
     __tablename__ = "import_batches"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    source: Mapped[str] = mapped_column(String(32))  # csv | manual | photo_folder | reso
+    source: Mapped[str] = mapped_column(String(32))  # csv | manual | demo | rentcast
     filename: Mapped[str | None] = mapped_column(String(512))
     profile_name: Mapped[str | None] = mapped_column(String(128))
     mapping_json: Mapped[dict | None] = mapped_column(JSON)
@@ -55,7 +52,7 @@ class Listing(Base):
     source_listing_id: Mapped[str | None] = mapped_column(String(64), index=True)  # MLS number
     # "mls:<MLS#>" when an MLS number exists, otherwise "addr:<normalized address>"
     dedupe_key: Mapped[str] = mapped_column(String(300), unique=True)
-    # Normalized street/unit/zip. Lets an address-only listing be enriched by a later MLS export.
+    # Normalized street/unit/zip: lets a later MLS export enrich an address-only listing
     address_key: Mapped[str] = mapped_column(String(300), index=True, default="")
 
     street: Mapped[str | None] = mapped_column(String(200))
@@ -84,7 +81,7 @@ class Listing(Base):
     year_built: Mapped[int | None] = mapped_column(Integer)
     list_date: Mapped[date | None] = mapped_column(Date)
 
-    # Showing instructions, with obvious access codes redacted at import.
+    # Showing instructions, with obvious access codes redacted at import
     showing_requirements: Mapped[str | None] = mapped_column(Text)
     access_type: Mapped[str] = mapped_column(String(24), default="unknown")
 
@@ -104,7 +101,7 @@ class Photo(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     listing_id: Mapped[int] = mapped_column(ForeignKey("listings.id", ondelete="CASCADE"))
-    # Relative to <data_dir>/photos when inside it, otherwise absolute (link mode).
+    # Relative to <data_dir>/photos when inside it, otherwise absolute (link mode)
     path: Mapped[str] = mapped_column(String(1024))
     sha256: Mapped[str] = mapped_column(String(64), index=True)
     phash: Mapped[str | None] = mapped_column(String(32))
@@ -116,9 +113,6 @@ class Photo(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
     listing: Mapped[Listing] = relationship(back_populates="photos")
-
-
-# --------------------------------------------------------------------------- scoring
 
 
 class PhotoScore(Base):
@@ -170,9 +164,6 @@ class Label(Base):
     labeled_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
-# --------------------------------------------------------------------------- people
-
-
 class Agent(Base):
     __tablename__ = "agents"
 
@@ -188,26 +179,26 @@ class Agent(Base):
 
 
 class Client(Base):
-    """Keep this minimal: a nickname is enough. Do not store sensitive personal data."""
+    """Keep this minimal: a nickname is enough. Do not store sensitive personal data"""
 
     __tablename__ = "clients"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     agent_id: Mapped[int | None] = mapped_column(ForeignKey("agents.id"))
     label: Mapped[str] = mapped_column(String(120))
-    # Stated preference chosen by the agent, never inferred: move_in_ready | renovation_ok | neutral
+    # Chosen by the agent, never inferred: move_in_ready | renovation_ok | neutral
     condition_mode: Mapped[str] = mapped_column(String(24), default="neutral")
-    # The client's stated search criteria (ranking.preferences.Preferences.to_dict()).
+    # The client's stated search criteria (ranking.preferences.Preferences.to_dict())
     preferences: Mapped[dict | None] = mapped_column(JSON)
     notes: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
-PIPELINE = ("interested", "toured", "offer", "passed")  # where a saved home stands, in order
+PIPELINE = ("interested", "toured", "offer", "passed")  # Where a saved home stands, in order
 
 
 class SavedHome(Base):
-    """A listing the agent is tracking. One row per listing, so saving twice does nothing."""
+    """A listing the agent is tracking. One row per listing, so saving twice does nothing"""
 
     __tablename__ = "saved_homes"
 
@@ -221,9 +212,6 @@ class SavedHome(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
 
 
-# --------------------------------------------------------------------------- routing
-
-
 class Showing(Base):
     __tablename__ = "showings"
 
@@ -232,7 +220,7 @@ class Showing(Base):
     client_id: Mapped[int | None] = mapped_column(ForeignKey("clients.id"))
     listing_id: Mapped[int] = mapped_column(ForeignKey("listings.id", ondelete="CASCADE"))
     plan_date: Mapped[date | None] = mapped_column(Date)
-    # The visit (arrival through departure) must fit inside [window_start, window_end].
+    # The visit (arrival through departure) must fit inside [window_start, window_end]
     window_start: Mapped[time | None] = mapped_column(Time)
     window_end: Mapped[time | None] = mapped_column(Time)
     duration_min: Mapped[int] = mapped_column(Integer, default=30)
@@ -282,9 +270,6 @@ class RouteStop(Base):
     route: Mapped[Route] = relationship(back_populates="stops")
 
 
-# --------------------------------------------------------------------------- caches
-
-
 class TravelTimeCache(Base):
     __tablename__ = "travel_time_cache"
     __table_args__ = (
@@ -294,7 +279,7 @@ class TravelTimeCache(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     provider: Mapped[str] = mapped_column(String(24))
     profile: Mapped[str] = mapped_column(String(24), default="free_flow")
-    origin_key: Mapped[str] = mapped_column(String(40))  # rounded "lat,lon" key
+    origin_key: Mapped[str] = mapped_column(String(40))  # Rounded "lat,lon" key
     dest_key: Mapped[str] = mapped_column(String(40))
     duration_s: Mapped[float] = mapped_column(Float)
     distance_m: Mapped[float | None] = mapped_column(Float)
@@ -308,7 +293,7 @@ class GeocodeCache(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     provider: Mapped[str] = mapped_column(String(24))  # census | nominatim
-    query_key: Mapped[str] = mapped_column(String(400))  # normalized address
+    query_key: Mapped[str] = mapped_column(String(400))  # Normalized address
     status: Mapped[str] = mapped_column(String(16))  # ok | no_match | error
     latitude: Mapped[float | None] = mapped_column(Float)
     longitude: Mapped[float | None] = mapped_column(Float)

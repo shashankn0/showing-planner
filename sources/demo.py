@@ -1,8 +1,6 @@
-"""Demo listings for trying the app without any data. Entirely synthetic.
+"""Entirely synthetic demo listings for trying the app without any data
 
-Every address uses made-up street and town names, MLS numbers start with DEMO, coordinates are
-random points around metro Atlanta (they do not match the addresses), and each listing is flagged
-`is_synthetic` so the UI labels it as demo data.
+Street names, towns and coordinates are made up, MLS numbers start with DEMO, `is_synthetic` is set
 """
 
 from __future__ import annotations
@@ -21,7 +19,7 @@ TOWNS = [
     ("Demoville", "30301"), ("Testburg", "30302"), ("Samplewood", "30303"),
     ("Fakeland", "30304"), ("Mockton", "30305"), ("Pretendia", "30306"),
 ]  # fmt: skip
-CENTER = (33.75, -84.39)  # metro Atlanta, for plausible distances
+CENTER = (33.75, -84.39)  # Metro Atlanta, for plausible distances
 ACCESS = ["go_direct", "call_first", "appointment", "appointment"]
 
 
@@ -31,7 +29,7 @@ DEFAULT_COUNT = 60
 def demo_listings(
     n: int = DEFAULT_COUNT, seed: int = 7, today: date | None = None
 ) -> list[RawListing]:
-    """A plausible mix: mostly 3-4 bedroom homes, prices tied to size, all within ~9 miles."""
+    """A plausible mix: mostly 3-4 bedroom homes, prices tied to size, all within ~9 miles"""
     rng = random.Random(seed)
     today = today or date.today()
     out: list[RawListing] = []

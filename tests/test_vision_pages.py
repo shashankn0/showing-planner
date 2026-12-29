@@ -1,4 +1,4 @@
-"""The Labeling, Photo Review and Settings pages driven like a user would."""
+"""The Labeling, Photo Review and Settings pages driven like a user would"""
 
 import numpy as np
 import pytest
@@ -8,19 +8,19 @@ from streamlit.testing.v1 import AppTest
 
 pytest.importorskip("sklearn")
 
-from app import services  # noqa: E402
-from app import vision_services as vs  # noqa: E402
-from core.config import Settings  # noqa: E402
-from core.db import init_db, session_scope  # noqa: E402
-from core.models import Label, Listing, ListingScore, Photo, PhotoScore  # noqa: E402
-from core.store import upsert_listings  # noqa: E402
-from ranking.preferences import Preferences  # noqa: E402
-from sources.base import RawListing  # noqa: E402
-from sources.photos import ingest_photos  # noqa: E402
-from tests.fakes import FakeClip, bath_prompts, floor_plan_prompts, kitchen_prompts  # noqa: E402
-from vision.config import REASON_KEEP, VisionConfig  # noqa: E402
-from vision.pipeline import score_photos  # noqa: E402
-from vision.runtime import build_runtime  # noqa: E402
+from app import services
+from app import vision_services as vs
+from core.config import Settings
+from core.db import init_db, session_scope
+from core.models import Label, Listing, ListingScore, Photo, PhotoScore
+from core.store import upsert_listings
+from ranking.preferences import Preferences
+from sources.base import RawListing
+from sources.photos import ingest_photos
+from tests.fakes import FakeClip, bath_prompts, floor_plan_prompts, kitchen_prompts
+from vision.config import REASON_KEEP, VisionConfig
+from vision.pipeline import score_photos
+from vision.runtime import build_runtime
 
 LABELING = "from app.views.labeling import render\nrender()"
 REVIEW = "from app.views.photo_review import render\nrender()"
@@ -48,7 +48,7 @@ def settings(tmp_path, monkeypatch):
 
 @pytest.fixture
 def seeded(settings, tmp_path):
-    """One listing with 6 distinct photos (kitchens, baths, one 'floor plan')."""
+    """One listing with 6 distinct photos (kitchens, baths, one 'floor plan')"""
     with session_scope(settings) as s:
         upsert_listings(
             s,
@@ -77,9 +77,6 @@ def button(at, text):
     return next(b for b in at.button if text in b.label)
 
 
-# ------------------------------------------------------------------ labeling
-
-
 def test_labeling_page_renders_with_no_photos(settings):
     at = AppTest.from_string(LABELING, default_timeout=60).run()
     assert not at.exception, at.exception
@@ -104,7 +101,7 @@ def test_a_score_button_saves_a_label_and_advances(seeded):
         )
         assert lab.unsure is False and lab.ms_spent is not None
     assert vs.label_stats(seeded).labeled == 1
-    # the next photo is a different one, and the room choice carried over as the new default
+    # The next photo is a different one, and the room choice carried over as the new default
     next_pid = int(next(r.key for r in at.radio if r.key.startswith("room_")).split("_")[1])
     assert next_pid != first_pid
     assert at.radio(key=f"room_{next_pid}").value == "bath"
@@ -124,7 +121,7 @@ def test_unsure_skip_undo_and_exclude(seeded):
     button(at, "Skip [S]").click().run()
     assert pid() != b
     with session_scope(seeded) as s:
-        assert s.scalar(select(func.count()).select_from(Label)) == 1  # skipping saves nothing
+        assert s.scalar(select(func.count()).select_from(Label)) == 1  # Skipping saves nothing
 
     c = pid()
     button(at, "Exclude photo [X]").click().run()
@@ -132,7 +129,7 @@ def test_unsure_skip_undo_and_exclude(seeded):
         assert s.get(Photo, c).excluded and s.get(Photo, c).exclude_reason == "manual"
         assert s.scalar(select(func.count()).select_from(Label)) == 1
 
-    button(at, "Undo [U]").click().run()  # removes the unsure label and shows that photo again
+    button(at, "Undo [U]").click().run()  # Removes the unsure label and shows that photo again
     assert not at.exception, at.exception
     with session_scope(seeded) as s:
         assert s.scalar(select(func.count()).select_from(Label)) == 0
@@ -142,7 +139,7 @@ def test_unsure_skip_undo_and_exclude(seeded):
 def test_labeling_page_ships_the_keyboard_layer(seeded):
     at = AppTest.from_string(LABELING, default_timeout=60).run()
     assert not at.exception, at.exception
-    # every shortcut in the script has a matching on-screen control carrying its [KEY] marker
+    # Every shortcut in the script has a matching on-screen control carrying its [KEY] marker
     labels = (
         " ".join(b.label for b in at.button)
         + " ".join(c.label for c in at.checkbox)
@@ -161,9 +158,6 @@ def test_training_is_blocked_with_a_clear_message_until_enough_labels(seeded):
     at = AppTest.from_string(LABELING, default_timeout=60).run()
     assert any("Label at least a few dozen" in c.value for c in at.caption)
     assert button(at, "Train from my labels").disabled
-
-
-# ------------------------------------------------------------------ photo review
 
 
 def test_photo_review_shows_scores_explanations_and_set_aside_photos(seeded):
@@ -202,19 +196,40 @@ def test_including_an_auto_excluded_photo_is_remembered_across_rescoring(seeded)
     at.checkbox(key=f"ex_{pid}").uncheck().run()
     with session_scope(seeded) as s:
         assert s.get(Photo, pid).exclude_reason == REASON_KEEP
-    scored_again = scored(seeded)  # re-running must respect the user's choice
+    scored_again = scored(seeded)  # Re-running must respect the user's choice
     with session_scope(seeded) as s:
         assert not s.get(Photo, pid).excluded
     assert scored_again.excluded_junk == 0
 
 
-def test_score_buttons_are_disabled_note_when_nothing_to_show(settings):
+def test_photo_review_says_when_there_are_no_photos(settings):
     at = AppTest.from_string(REVIEW, default_timeout=60).run()
     assert not at.exception, at.exception
     assert any("No photos yet" in i.value for i in at.info)
 
 
-# ------------------------------------------------------------------ settings + ranking tie-in
+def test_a_saved_label_uses_the_holdout_share_from_the_config(seeded, monkeypatch):
+    # 1 in 1 puts every home in the holdout
+    monkeypatch.setattr(
+        VisionConfig, "load", classmethod(lambda cls: cls(holdout_fraction_denominator=1))
+    )
+    with session_scope(seeded) as s:
+        ids = list(s.scalars(select(Photo.id)))
+    for pid in ids:
+        vs.save_label(seeded, pid, condition=3, room="kitchen", flags=[])
+    with session_scope(seeded) as s:
+        assert all(s.scalars(select(Label.is_holdout)))
+
+
+def test_recalculating_counts_each_model_version_once(seeded, monkeypatch):
+    scored(seeded)
+    with session_scope(seeded) as s:
+        version = s.scalar(select(ListingScore.model_version))
+        n = s.scalar(select(func.count()).select_from(ListingScore))
+    monkeypatch.setattr(vs, "model_versions", lambda settings: [{"version": version}])
+    at = AppTest.from_string(SETTINGS, default_timeout=60).run()
+    button(at, "Save room weights").click().run()
+    assert any(f"Recalculated {n} listing" in s.value for s in at.success), at.exception
 
 
 def test_settings_lists_photo_scoring_and_recalculates_on_weight_change(seeded):
@@ -234,7 +249,7 @@ def test_photo_scores_flow_into_the_tier_list_with_weakest_room(seeded):
 
     scored(seeded)
     with session_scope(seeded) as s:
-        for row in s.scalars(select(PhotoScore)):  # pretend the model found a bad kitchen
+        for row in s.scalars(select(PhotoScore)):  # Pretend the model found a bad kitchen
             row.condition_score = 1.5 if row.room_type == "kitchen" else 4.5
             row.condition_conf = 1.0
         version = s.scalar(select(ListingScore.model_version))
@@ -248,7 +263,8 @@ def test_photo_scores_flow_into_the_tier_list_with_weakest_room(seeded):
 
 def test_keyboard_script_has_no_html_like_text():
     """Streamlit silently skips a script whose body contains angle brackets (found in a real
-    browser: a comment mentioning an input tag stopped every shortcut from working)."""
+    browser: a comment mentioning an input tag stopped every shortcut from working)
+    """
     from app.views.labeling import KEYBOARD_JS
 
     body = KEYBOARD_JS.strip()

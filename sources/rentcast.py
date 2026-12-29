@@ -1,10 +1,7 @@
-"""RentCast sale-listings source (optional, licensed API; bring your own key).
+"""RentCast sale-listings source (optional, licensed API, bring your own key)
 
-RentCast's terms say an API key may not be shared with other people for their own use, so a
-public/hosted deployment must never use the site owner's key: each user supplies their own, and it
-is held only for their session. Storing and displaying the data is permitted by their API terms.
-The documented listing fields include no photos, so listings from here have none.
-
+RentCast forbids sharing a key, so a hosted site never uses the owner's: each user's key is held
+only for their session. Listings have no photos
 Docs: https://developers.rentcast.io/reference/sale-listings
 """
 
@@ -28,11 +25,11 @@ SIGNUP_URL = "https://www.rentcast.io/api"
 
 
 class RentCastError(Exception):
-    """A problem with a RentCast request, worded for the person using the app."""
+    """A problem with a RentCast request, worded for the person using the app"""
 
 
 class Http(Protocol):
-    def get(self, url: str, **kw): ...  # noqa: ANN003, ANN201
+    def get(self, url: str, **kw): ...
 
 
 def _status(value: object) -> str | None:
@@ -43,7 +40,7 @@ def _status(value: object) -> str | None:
 
 
 def listing_from_payload(item: dict[str, Any]) -> RawListing | None:
-    """Map one RentCast listing object to a RawListing (None if it has no usable address)."""
+    """Map one RentCast listing object to a RawListing (None if it has no usable address)"""
     street = clean(item.get("addressLine1"))
     if not street:
         formatted = clean(item.get("formattedAddress"))
@@ -109,10 +106,8 @@ class RentCastSource(ListingSource):
         self.http = http or requests.Session()
         self.skipped = 0
 
-    # ------------------------------------------------------------------ request
-
     def request_params(self) -> dict[str, Any]:
-        """Query parameters (never includes the API key, so it is safe to cache/log)."""
+        """Query parameters (never includes the API key, so safe to cache/log)"""
         if not (self.zip_code or (self.city and self.state)):
             raise RentCastError("Enter a ZIP code, or a city and its two-letter state.")
         params: dict[str, Any] = {"status": self.status, "limit": self.limit}
@@ -122,12 +117,12 @@ class RentCastSource(ListingSource):
             params["city"], params["state"] = self.city, self.state
         if self.max_price:
             params["price"] = f"0-{int(self.max_price)}"
-        if len(self.property_types) == 1:  # more than one: filter afterwards instead
+        if len(self.property_types) == 1:  # More than one: filter afterwards instead
             params["propertyType"] = self.property_types[0]
         return params
 
     def fetch_payload(self) -> list[dict[str, Any]]:
-        """One API call. Raises RentCastError with a plain-language message on any problem."""
+        """One API call. Raises RentCastError with a plain-language message on any problem"""
         if not self.api_key:
             raise RentCastError(f"Paste your RentCast API key first (get one at {SIGNUP_URL}).")
         params = self.request_params()
@@ -162,8 +157,6 @@ class RentCastSource(ListingSource):
         if not isinstance(data, list):
             raise RentCastError("RentCast sent back an unexpected response.")
         return data
-
-    # ------------------------------------------------------------------ mapping
 
     def fetch(self) -> Iterator[RawListing]:
         yield from self.listings_from_payload(self.fetch_payload())
