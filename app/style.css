@@ -1,0 +1,99 @@
+/* Keep Streamlit's native controls, navigation and theme switcher. */
+.stMainBlockContainer {padding-top: 4.5rem;}
+
+.stApp:has(.st-key-journey) header {background: transparent;}
+.stSidebar a {min-height: 40px;}
+.stMainBlockContainer:has(.st-key-journey) {padding: 0 0 4rem;}
+.stMainBlockContainer:has(.st-key-journey) .stExpander {margin-inline: 24px; width: calc(100% - 48px);}
+.st-key-journey {
+    --mint: #7df5d6;
+    --lamp: #ffd090;
+    container-type: inline-size;
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    background: #081c19;
+    color: #f3fffb;
+    padding: 46px 40px 24px;
+    min-height: max(100svh, 850px);
+}
+.st-key-journey .st-key-scene {position: absolute; inset: 0; z-index: -1;}
+.route-map {position: relative; height: max(100svh, 850px); overflow: hidden;}
+.atlas {
+    position: absolute;
+    width: min(720px, 100% - 456px);
+    top: 50%;
+    left: calc(50% + 224px);
+    transform: translate(-50%,-50%);
+    aspect-ratio: 1;
+}
+.streets span {position: absolute; aspect-ratio: 1; background-size: cover; transform: scale(1.007);}
+.route-map .streets {position: absolute; inset: 0; filter: grayscale(1) invert(1) brightness(.62) sepia(.9) hue-rotate(112deg) saturate(1.5);}
+.route-map::after {
+    content: ""; position: absolute; inset: 0;
+    background: linear-gradient(90deg, #041410e6, #041410b0 30%, transparent 57%),
+                linear-gradient(#051b17ed, transparent 28%, transparent 78%, #081c19);
+    pointer-events: none;
+}
+.atlas img {width: 100%; position: relative; z-index: 1; filter: drop-shadow(0 0 6px #3dfec898);}
+.st-key-journey div:has(> .map-credit), .st-key-journey div:has(> div > .map-credit) {position: static;}
+.map-credit {position: absolute; right: 16px; bottom: 12px;}
+.map-credit a {color: #cbdfdb; font-size: 12px;}
+.st-key-journey h1.route-date {
+    font: 300 clamp(40px, 5.3cqw, 72px)/1.1 "Segoe UI", sans-serif;
+    letter-spacing: -.035em; color: inherit; padding: 0 0 28px; margin: 0;
+}
+.st-key-journey .st-key-itinerary {
+    width: min(100%, 436px);
+    background: linear-gradient(145deg, #193f36cb, #0b1c1ae8 66%);
+    border: 1px solid #c5ffed38;
+    border-top-color: #dafff998;
+    backdrop-filter: blur(20px);
+    box-shadow: 0 16px 56px #0004;
+    border-radius: 24px; padding: 20px 24px;
+}
+.trip {font: 400 16px/1.3 "Segoe UI", sans-serif; font-variant-numeric: tabular-nums;}
+.trip > div {margin-bottom: 4px;}
+.trip strong {font-size: 48px; font-weight: 400; letter-spacing: -.05em; margin-right: 4px;}
+.trip > div span {float: right; margin-top: 10px; color: var(--mint); text-align: right;}
+.trip small {display: block; color: #bed4ce; font-size: 13px;}
+.trip ol.stops {
+    list-style: none; padding: 16px 0; margin: 16px 0 8px;
+    border-block: 1px solid #e2fff524;
+}
+.stops li {margin: 0; padding: 0; font-size: 16px; position: relative;}
+.stops li > small {padding: 4px 0 4px 40px; color: var(--mint);}
+.stops li div {display: flex; gap: 12px; align-items: center; overflow-wrap: anywhere;}
+.stops li div span:last-child {text-align: right; margin-left: auto; white-space: nowrap;}
+.stops li:not(:last-child)::before {
+    content: ""; position: absolute; top: 50%; left: 13px; height: 110%;
+    border-left: 1px dashed #7df5d694; z-index: -1;
+}
+.stops b, .stops i {
+    flex: none; display: grid; place-items: center;
+    width: 28px; height: 28px; border-radius: 50%;
+    background: var(--mint); color: #092720;
+}
+.stops i {width: 12px; height: 12px; margin-inline: 8px; background: var(--lamp); box-shadow: 0 0 12px #ffd09066;}
+.st-key-itinerary a {color: #effffb;}
+.st-key-itinerary button {color: #06231c; background: var(--mint); border-color: transparent;}
+.st-key-itinerary button:hover {color: #06231c; background: #acffeb;}
+@container (width < 820px) {
+
+    .route-map {height: 450px;}
+    .atlas {left: 50%; top: 58%; width: min(100%, 312px);}
+    .route-map::after {background: linear-gradient(#051b17, #051b17ae 22%, transparent 40%, transparent 80%, #081c19);}
+    .map-credit {bottom: auto; top: 408px;}
+    .trip strong {font-size: 40px;}
+    .trip > div span {margin-top: 6px;}
+    .trip > div {font-size: 14px;}
+    .st-key-journey h1.route-date {font-size: clamp(30px, 10cqw, 44px);}
+    .st-key-journey .st-key-itinerary {width: 100%; padding: 16px;}
+    .st-key-journey:has(.route-map) h1.route-date {height: 364px;}
+}
+@media (max-width: 920px) {
+    .st-key-journey {padding: 72px 16px 16px; min-height: 0;}
+}
+@media (prefers-reduced-motion: reduce) {
+    .st-key-journey * {animation: none !important; transition: none !important;}
+}

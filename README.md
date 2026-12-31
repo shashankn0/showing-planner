@@ -78,7 +78,8 @@ because there are not enough rated photos yet.
 - Condition scores cover what is visible in photos. They are not an appraisal or inspection.
 - The app does not scrape listing sites. Check with your broker before loading MLS data or photos.
 - Listings and photos are stored in `data/`, which Git ignores. Looking up an address sends it to the
-  US Census geocoder, or to OpenStreetMap if you turn that on. Drive times, listing search, Google
+  US Census geocoder, or to OpenStreetMap if you turn that on. A planned route loads its map pictures
+  from OpenStreetMap, which shows them the area but not the addresses. Drive times, listing search, Google
   Maps links and the 3D view send what they need to those services when you use them.
 
 Drive times © openrouteservice by HeiGIT, map data from OpenStreetMap.

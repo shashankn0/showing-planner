@@ -10,6 +10,7 @@ from streamlit.testing.v1 import AppTest
 
 from app import earth, planning, services
 from app.planning import ESTIMATE, ROAD, Request
+from app.views.plan_day import _timeline
 from core.config import Settings
 from core.db import init_db, session_scope
 from core.models import Listing, Showing, TravelTimeCache
@@ -158,6 +159,21 @@ def test_saved_route_keeps_times_and_skip_reasons_even_after_a_listing_is_delete
         assert s.scalar(select(func.count()).select_from(Showing)) == 1
 
 
+def test_timeline_escapes_addresses_and_follows_the_planned_order(settings):
+    reqs = all_day(settings, 2)
+    reqs[0].opens = time(14)
+    reqs[1].closes = time(11)
+    settings.ors_api_key = "k"
+    dp = make_plan(settings, reqs, FakeOrs())
+    dp.labels = ["<office>", "A & B, <city>", '1 "Main" <script>']
+    html = _timeline(dp)
+    assert "&lt;office&gt;" in html and "&lt;city&gt;" in html
+    assert html.index("1 &quot;Main&quot; &lt;script&gt;") < html.index("A &amp; B")
+    assert "<script>" not in html and "<office>" not in html
+    assert html.count("10 min drive") == 3
+    assert "min wait" in html and "14:00" in html and "Leave 14:30" in html
+
+
 def test_plan_page_plans_and_saves(settings, monkeypatch):
     for i in ids(settings, 3):
         services.save_home(settings, i)
@@ -173,8 +189,20 @@ def test_plan_page_plans_and_saves(settings, monkeypatch):
     at.text_input[0].set_value("1 Office St")
     at.button[0].click().run()
     assert not at.exception, at.exception
-    assert any(m.value == "3 of 3" for m in at.metric)
-    assert any("straight-line" in w.value for w in at.warning)
+    result = "".join(item.proto.body for item in at.get("html"))
+    assert "3 of 3 homes" in result
+    assert "straight-line" in result.lower()
+    stale = at.session_state["day_plan"]
+    at.multiselect[0].unselect(at.multiselect[0].value[0]).run()
+    assert not any(b.label == "Save this route" for b in at.button)  # Plan belongs to the old homes
+    at.multiselect[0].set_value([r.listing_id for r in stale.requests]).run()
+    at.session_state["day_plan"] = stale
+    with session_scope(settings) as s:
+        s.get(Listing, stale.requests[0].listing_id).latitude += 0.01
+    at.run()
+    assert not any(b.label == "Save this route" for b in at.button)  # A pin moved after planning
+    at.text_input[0].set_value("1 Office St")
+    next(b for b in at.button if b.label == "Plan my day").click().run()
     next(b for b in at.button if b.label == "Save this route").click().run()
     assert not at.exception, at.exception
     assert len(planning.saved_routes(settings)) == 1
